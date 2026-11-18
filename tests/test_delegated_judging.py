@@ -184,14 +184,16 @@ class DelegatedJudgingTests(unittest.TestCase):
         ws = Workspace(base / "r", base / "r" / "project", base / "r" / "db", base / "r" / "tmp", {"ao": base / "r" / "trees" / "ao"})
         ws.root.mkdir()
         schema, answer, log = base / "schema.json", base / "answer.json", base / "log.txt"
-        schema.write_text('{"type":"object"}', encoding="utf-8")
+        # Written as judge_goal writes it: indented over several lines, with non-ASCII text.
+        schema.write_text(json.dumps({"type": "object", "description": "판정"}, ensure_ascii=False, indent=1), encoding="utf-8")
         secrets = {"ANTHROPIC_BASE_URL": "https://glm.example/api", "ANTHROPIC_AUTH_TOKEN": "token-abcdefgh-123"}
         with patch("goal_loop_tool.delegated_judging.shutil.which", return_value="claude"), \
              patch("goal_loop_tool.delegated_judging._run_judge", side_effect=fake_run):
             claude_runner(secrets, model="opus")("판정하라", ws, schema, answer, log)
         command = captured["command"]
         self.assertEqual(command[:4], ["claude", "-p", "--output-format", "json"])
-        self.assertEqual(command[command.index("--json-schema") + 1], '{"type":"object"}')
+        # One ASCII line: claude.CMD goes through cmd.exe, which ends the command line at a newline in an argument.
+        self.assertEqual(command[command.index("--json-schema") + 1], '{"type":"object","description":"\\ud310\\uc815"}')
         self.assertEqual(command[command.index("--model") + 1], "opus")
         tools = command[command.index("--allowedTools") + 1:command.index("--add-dir")]
         self.assertEqual(tools, ["Bash", "Read", "Grep", "Glob", "Edit", "Write"])

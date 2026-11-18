@@ -540,7 +540,10 @@ def claude_runner(extra_env: dict[str, str] | None = None, model: str | None = N
         claude = shutil.which("claude")
         if claude is None:
             raise JudgingError("claude 명령을 찾을 수 없습니다.")
-        command = [claude, "-p", "--output-format", "json", "--json-schema", schema.read_text(encoding="utf-8"),
+        # An npm install resolves to claude.CMD, and cmd.exe cuts the command line at the first newline inside an
+        # argument; the schema is passed on one ASCII line so no install method or code page can change it.
+        schema_text = json.dumps(json.loads(schema.read_text(encoding="utf-8")), separators=(",", ":"))
+        command = [claude, "-p", "--output-format", "json", "--json-schema", schema_text,
                    # With the user's auto-mode settings, skipping permissions alone still denied commands outside the copy
                    # (the project's Python); the judge's tools are allowed explicitly. The copy remains the boundary.
                    "--dangerously-skip-permissions", "--allowedTools", *JUDGE_TOOLS, "--add-dir", str(ws.tmp),
