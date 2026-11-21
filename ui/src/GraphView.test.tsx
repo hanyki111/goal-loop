@@ -34,7 +34,7 @@ describe('graph visibility', () => {
     expect(hidden.proposals).toEqual([]);
     expect(hidden.layoutProposals.map(item => item.id)).toEqual(['proposal-1', 'proposal-2', 'proposal-5']);  // Goals keep their columns
     const list = graphVisibility(data, none, NO_GRAPH_FILTER, true, 'list');
-    expect([list.proposals, list.layoutProposals]).toEqual([[], []]);  // the list layout stacks Goals under the Aim
+    expect(list.proposals.map(item => item.id)).toContain('proposal-1');  // the list can show approaches beside their Goals
   });
 
   it('filters finished Aims with their Goals, finished Goals, and closed Proposals, and counts what it hid', () => {
@@ -91,7 +91,7 @@ describe('graph controls in the workspace', () => {
 
   it('separates the layout choice from showing Proposals and remembers it on this PC', async () => {
     render(<Workspace />);
-    const layout = await screen.findByRole('combobox', { name: '그래프 배치' }) as HTMLSelectElement;
+    const layout = await screen.findByRole('combobox', { name: '보기 방식' }) as HTMLSelectElement;
     await waitFor(() => expect(nodeIds()).toContain('goal-1'));
     expect(nodeIds()).not.toContain('proposal-1');   // off until asked for
     const toggle = screen.getByRole('checkbox', { name: '접근안 표시' }) as HTMLInputElement;
@@ -101,8 +101,8 @@ describe('graph controls in the workspace', () => {
     expect(localStorage.getItem('goal-loop.graph.show-proposals.v2')).toBe('true');
     expect(layout.value).toBe('columns');
     fireEvent.change(layout, { target: { value: 'list' } });
-    await waitFor(() => expect((screen.getByRole('checkbox', { name: '접근안 표시' }) as HTMLInputElement).disabled).toBe(true));
-    expect(localStorage.getItem('goal-loop.graph.layout')).toBe('list');
+    await waitFor(() => expect(layout.value).toBe('list'));
+    expect(JSON.parse(localStorage.getItem('goal-loop.graph.views.v1.preview') ?? '{}').view).toBe('list');
   });
 
   it('ignores the old stored default and keeps a choice made in the new one', async () => {
@@ -123,7 +123,7 @@ describe('graph controls in the workspace', () => {
     localStorage.setItem('goal-loop.graph.positions.v5.preview.list', JSON.stringify({ 'goal-1': { x: 777, y: 555 } }));
     render(<Workspace />);
     await waitFor(() => expect(document.querySelector('.react-flow__node[data-id="goal-1"]')?.getAttribute('style') ?? '').toContain('777'));
-    fireEvent.change(screen.getByRole('combobox', { name: '그래프 배치' }), { target: { value: 'columns' } });
+    fireEvent.change(screen.getByRole('combobox', { name: '보기 방식' }), { target: { value: 'columns' } });
     await waitFor(() => expect(document.querySelector('.react-flow__node[data-id="goal-1"]')?.getAttribute('style') ?? '').not.toContain('777'));
   });
 
@@ -195,7 +195,7 @@ describe('connection colours', () => {
     const kinds = ['proposal', 'accepted', ...relations] as const;   // Proposals are shown below, so the structure item uses both segments
     localStorage.setItem('goal-loop.graph.show-proposals.v2', 'true');   // the accepted line exists only with Proposals shown
     render(<Workspace />);
-    await screen.findByRole('combobox', { name: '그래프 배치' });
+    await screen.findByRole('combobox', { name: '보기 방식' });
     const toRgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`; };
     for (const kind of kinds) {
       const line = document.querySelector(`.legend-line.${kind}`) as HTMLElement;
@@ -224,7 +224,7 @@ describe('connection colours', () => {
   it('names the structure legend 목표 → 과제 with one solid line while Proposals are hidden', async () => {
     localStorage.setItem('goal-loop.graph.show-proposals.v2', 'false');
     render(<Workspace />);
-    await screen.findByRole('combobox', { name: '그래프 배치' });
+    await screen.findByRole('combobox', { name: '보기 방식' });
     const structure = Array.from(document.querySelectorAll('.graph-legend span')).find(span => span.textContent === '목표 → 과제') as HTMLElement;
     expect(Array.from(structure.querySelectorAll('.legend-line')).map(line => line.className)).toEqual(['legend-line aim']);
     expect(document.querySelector('.graph-legend')?.textContent).not.toContain('접근안 → 과제');

@@ -25,7 +25,7 @@ describe('reading the journal again when the window regains focus', () => {
 
   it('shows that it is loading, does not start overlapping reads, and reads once more afterwards', async () => {
     render(<Workspace />);
-    await screen.findByRole('combobox', { name: '그래프 배치' });
+    await screen.findByRole('combobox', { name: '보기 방식' });
     expect(screen.queryByText('불러오는 중…')).toBeNull();
     act(() => { window.dispatchEvent(new Event('focus')); });
     expect(await screen.findByText('불러오는 중…')).toBeTruthy();

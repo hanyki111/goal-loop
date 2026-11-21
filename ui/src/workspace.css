@@ -572,3 +572,10 @@ button.danger-action:hover:not(:disabled){background:#fef2f2;border-color:#f8717
 .replaced-criteria li{display:grid;gap:2px}
 .replaced-criteria li .relation-link{opacity:.75;text-decoration:line-through}
 .replaced-criteria li small{color:#64748b;font-size:calc(11px * var(--ui-scale))}
+
+/* Graph views and explicit manual placement. */
+.canvas-actions { flex-wrap: wrap; justify-content: flex-end; }
+.canvas-actions [role="status"] { font-size: 12px; color: var(--muted, #64748b); }
+.current-summary { margin-top: 8px; font-size: 11px; padding: 4px 7px; }
+.graph-node:has(.current-summary) { max-height: none; }
+.react-flow__node.new-layout-node::after { content: "새 항목"; position: absolute; top: -18px; right: 0; color: #2563eb; font-size: 11px; font-weight: 700; }

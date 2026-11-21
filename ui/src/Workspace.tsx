@@ -2,6 +2,8 @@ import React, { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Background, BaseEdge, Controls, EdgeLabelRenderer, getBezierPath, getViewportForBounds, Handle, MarkerType, Position, ReactFlow, useNodesState, type Edge, type EdgeProps, type Node, type NodeProps, type ReactFlowInstance } from '@xyflow/react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import './action-scope.css';
+import { layoutGraph, placeNewNodes, settled, VIEW_NAMES } from './graph-layouts';
+import { useGraphPreferences } from './graph-preferences';
 
 type ReferenceRecord = { id: string; location: string; label: string | null; actor: string; resolved: string; exists: boolean };
 type AttachmentRecord = { name: string; sha256: string; size: number; path: string | null; status: 'preserved' | 'changed' | 'missing' };
@@ -174,8 +176,10 @@ export function Workspace() {
   const dragOrigin = useRef<{ x: number; y: number } | null>(null);
   const [showProposals, setShowProposals] = useState(() => { try { return localStorage.getItem(SHOW_PROPOSALS_KEY) === 'true'; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem(SHOW_PROPOSALS_KEY, String(showProposals)); } catch { /* optional preference */ } }, [showProposals]);
-  const [graphLayout, setGraphLayout] = useState<GraphLayout>(() => { try { return localStorage.getItem('goal-loop.graph.layout') === 'list' ? 'list' : 'columns'; } catch { return 'columns'; } });
-  useEffect(() => { try { localStorage.setItem('goal-loop.graph.layout', graphLayout); } catch { /* optional preference */ } }, [graphLayout]);
+  const preferences = useGraphPreferences(workspaceId || 'preview', setError);
+  const graphLayout = preferences.view;
+  const [layoutRevision, setLayoutRevision] = useState(0);
+  const [newNodeIds, setNewNodeIds] = useState<Set<string>>(new Set());
   const [graphFilter, setGraphFilter] = useState<GraphFilter>(() => { try { return readGraphFilter(JSON.parse(localStorage.getItem('goal-loop.graph.filter') ?? '{}')); } catch { return NO_GRAPH_FILTER; } });
   useEffect(() => { try { localStorage.setItem('goal-loop.graph.filter', JSON.stringify(graphFilter)); } catch { /* optional preference */ } }, [graphFilter]);
   const [navigatorCollapsed, setNavigatorCollapsed] = useState(() => { try { return localStorage.getItem(NAVIGATOR_COLLAPSED_KEY) === 'true'; } catch { return false; } });
@@ -183,12 +187,12 @@ export function Workspace() {
   // Done Aims folded by the collapse filter that the person opened again (this session only).
   const [expandedAims, setExpandedAims] = useState<Set<string>>(new Set());
   const toggleExpanded = (id: string) => setExpandedAims(previous => { const next = new Set(previous); if (!next.delete(id)) next.add(id); return next; });
-  const positionsKey = `goal-loop.graph.positions.v5.${workspaceId}${graphLayout === 'list' ? '.list' : ''}`;
   // A new layout, filter or Proposal toggle moves nodes; show the whole result instead of an empty corner.
   const refit = useRef(false);
+  const forceWholeFit = useRef(false);
   // Which journal the shown data came from: switching projects asks for a fit before the new project's data has arrived.
   const loadedDatabase = useRef<string | null | undefined>(undefined);
-  useEffect(() => { refit.current = true; }, [workspaceId, graphLayout, graphFilter, showProposals, expandedAims]);
+  useEffect(() => { refit.current = true; }, [workspaceId, graphLayout, graphFilter, showProposals, expandedAims, layoutRevision]);
   useEffect(() => {
     if (!flowInstance || !selection || !data) return;
     const goalOf = (attemptId: string) => data.attempts.find(attempt => attempt.id === attemptId)?.goal_id;
@@ -201,7 +205,7 @@ export function Workspace() {
     const left = node.position.x * zoom + x; const top = node.position.y * zoom + y;
     const visible = left >= 0 && top >= 0 && left + width * zoom <= pane.width && top + height * zoom <= pane.height;
     if (!visible) void flowInstance.setCenter(node.position.x + width / 2, node.position.y + height / 2, { zoom, duration: 300 });
-  }, [flowInstance, selection, data, flowNodes, showProposals]);
+  }, [flowInstance, selection, data, showProposals]);
   const [flowEdges, setFlowEdges] = useState<Edge[]>([]);
   const [paneWidths, setPaneWidths] = useState<PaneWidths>(readPaneWidths);
   const [uiScale, setUiScale] = useState(readUiScale);
@@ -273,97 +277,33 @@ export function Workspace() {
 
   useEffect(() => {
     if (!data) return;
-    let saved: Record<string, { x: number; y: number }> = {};
-    try { saved = JSON.parse(localStorage.getItem(positionsKey) ?? '{}'); } catch { /* deterministic layout remains available */ }
     const graph = graphVisibility(data, archivedIds, graphFilter, showProposals, graphLayout, expandedAims);
-    const visibleAims = graph.aims;
-    const visibleAimIds = new Set(visibleAims.map(aim => aim.id));
-    const visibleGoals = graph.goals;
-    const visibleGoalIds = new Set(visibleGoals.map(goal => goal.id));
+    const visibleAimIds = new Set(graph.aims.map(aim => aim.id));
+    const visibleGoalIds = new Set(graph.goals.map(goal => goal.id));
     const visibleProposals = graph.proposals;
-    const layoutProposals = graph.layoutProposals;
-    const LANE_GAP = 50; const SLOT = 240; const LEVEL_GAP = 90; const CELL_GAP = 30;
-    // A row of sibling sub-Aims wraps at a width limit chosen below, and a lane with many Proposals becomes a grid of at most this many columns.
-    const ROW_WIDTH_CHOICES = [1200, 1800, 2400, 3600, 4800, 7200, 9600]; const MAX_GRID_COLS = 4; const MAX_GRAPH_WIDTH = 6400;
-    const showing = visibleProposals.length > 0;
-    const BASE_Y = showing ? 200 : 215; const GOAL_DROP = showing ? 140 : 0;
-    const GOAL_PITCH = 150; const GOAL_H = 135; const PROPOSAL_H = 120; const AIM_ONLY_H = 200;
-    const goalProposal = new Map(layoutProposals.filter(proposal => proposal.accepted_goal_id).map(proposal => [proposal.accepted_goal_id as string, proposal]));
-    const drawnGoalProposal = new Set(visibleProposals.filter(proposal => proposal.accepted_goal_id).map(proposal => proposal.accepted_goal_id as string));
-    const looseRows = new Map<string, number>(); const looseCount = new Map<string, number>();
-    for (const goal of visibleGoals) if (!goalProposal.has(goal.id)) { const row = looseCount.get(goal.aim_id) ?? 0; looseRows.set(goal.id, row); looseCount.set(goal.aim_id, row + 1); }
-    const parentOf = new Map(data.edges.filter(edge => edge.kind === 'parent').map(edge => [edge.target, edge.source]));
-    const depthOf = (id: string) => { let depth = 0; for (let cursor = parentOf.get(id); cursor && depth < 20; cursor = parentOf.get(cursor)) depth += 1; return depth; };
-    const subAims = (id: string) => visibleAims.filter(aim => aim.parent_aim_id === id);
-    const roots = visibleAims.filter(aim => !aim.parent_aim_id || !visibleAimIds.has(aim.parent_aim_id));
-    const ownProposals = (id: string) => layoutProposals.filter(proposal => proposal.aim_id === id);
-    const looseGoals = (id: string) => visibleGoals.filter(goal => goal.aim_id === id && !goalProposal.has(goal.id));
-    type Cell = { key: string; height: number };
-    // One cell is a Proposal column (with its Goal chain below) or the stack of Goals that came from no Proposal.
-    const cellsOf = (id: string): Cell[] => {
-      const cells: Cell[] = ownProposals(id).map(proposal => { const goalId = proposal.accepted_goal_id; return { key: proposal.id, height: goalId && visibleGoalIds.has(goalId) ? GOAL_DROP + depthOf(goalId) * GOAL_PITCH + GOAL_H : PROPOSAL_H }; });
-      const loose = looseGoals(id); if (loose.length) cells.push({ key: `loose:${id}`, height: GOAL_DROP + (loose.length - 1) * GOAL_PITCH + GOAL_H });
-      return cells;
-    };
-    // Wrapping trades width for height, so try several limits and keep the one that fits the canvas at the largest zoom.
-    const arrange = (limit: number) => {
-      const aimPos = new Map<string, { x: number; y: number }>(); const cellPos = new Map<string, { x: number; y: number }>();
-      type Measure = { width: number; height: number; ownWidth: number; ownHeight: number; cols: number; cells: Cell[]; rowHeights: number[]; rows: string[][] };
-      const measures = new Map<string, Measure>();
-      const rowSpan = (row: string[], guard: number) => row.reduce((sum, id) => sum + measure(id, guard).width, 0) + (row.length - 1) * LANE_GAP;
-      const rowHeight = (row: string[], guard: number) => Math.max(...row.map(id => measure(id, guard).height));
-      const wrapRows = (ids: string[], guard: number) => {
-        const rows: string[][] = []; let current: string[] = []; let used = 0;
-        for (const id of ids) { const width = measure(id, guard).width; if (current.length && used + LANE_GAP + width > limit) { rows.push(current); current = []; used = 0; } used += (current.length ? LANE_GAP : 0) + width; current.push(id); }
-        if (current.length) rows.push(current);
-        return rows;
-      };
-      const measure = (id: string, guard = 0): Measure => {
-        const known = measures.get(id); if (known) return known;
-        const cells = cellsOf(id);
-        const cols = cells.length <= MAX_GRID_COLS ? cells.length : Math.min(MAX_GRID_COLS, Math.ceil(cells.length / 2));
-        const rowHeights: number[] = []; for (let first = 0; first < cells.length; first += cols) rowHeights.push(Math.max(...cells.slice(first, first + cols).map(cell => cell.height)));
-        const ownWidth = Math.max(1, cols) * SLOT;
-        const ownHeight = cells.length ? BASE_Y + rowHeights.reduce((sum, height) => sum + height, 0) + (rowHeights.length - 1) * CELL_GAP : AIM_ONLY_H;
-        const rows = guard > 20 ? [] : wrapRows(subAims(id).map(aim => aim.id), guard + 1);
-        const childWidth = rows.length ? Math.max(...rows.map(row => rowSpan(row, guard + 1))) : 0;
-        const childHeight = rows.length ? rows.reduce((sum, row) => sum + rowHeight(row, guard + 1), 0) + (rows.length - 1) * LEVEL_GAP : 0;
-        const result = { width: Math.max(ownWidth, childWidth), height: ownHeight + (rows.length ? LEVEL_GAP + childHeight : 0), ownWidth, ownHeight, cols, cells, rowHeights, rows };
-        measures.set(id, result); return result;
-      };
-      // Sub-Aims sit below their parent in rows no wider than the limit, each row centred under the parent.
-      const place = (id: string, left: number, top: number, guard = 0) => {
-        const m = measure(id); const ownLeft = left + (m.width - m.ownWidth) / 2;
-        aimPos.set(id, { x: ownLeft + m.ownWidth / 2 - SLOT / 2, y: top + 40 });
-        let y = top + BASE_Y;
-        for (let first = 0, row = 0; first < m.cells.length; first += m.cols, row += 1) { m.cells.slice(first, first + m.cols).forEach((cell, col) => cellPos.set(cell.key, { x: ownLeft + col * SLOT, y })); y += m.rowHeights[row] + CELL_GAP; }
-        if (guard > 20) return;
-        let rowTop = top + m.ownHeight + LEVEL_GAP;
-        for (const row of m.rows) { let x = left + (m.width - rowSpan(row, guard + 1)) / 2; for (const child of row) { place(child, x, rowTop, guard + 1); x += measure(child, guard + 1).width + LANE_GAP; } rowTop += rowHeight(row, guard + 1) + LEVEL_GAP; }
-      };
-      const rootRows = wrapRows(roots.map(aim => aim.id), 0); const rootWidth = rootRows.length ? Math.max(...rootRows.map(row => rowSpan(row, 0))) : 0; let rootTop = 0;
-      for (const row of rootRows) { let x = (rootWidth - rowSpan(row, 0)) / 2; for (const id of row) { place(id, x, rootTop); x += measure(id).width + LANE_GAP; } rootTop += rowHeight(row, 0) + LEVEL_GAP; }
-      return { aimPos, cellPos, width: rootWidth, height: Math.max(0, rootTop - LEVEL_GAP) };
-    };
-    const canvasBox = document.querySelector('.react-flow')?.getBoundingClientRect();
-    const canvasWidth = canvasBox?.width || 1050; const canvasHeight = canvasBox?.height || 800;
-    const fitScale = (box: { width: number; height: number }) => Math.min(canvasWidth / Math.max(box.width, 1), canvasHeight / Math.max(box.height, 1));
-    let arranged = arrange(ROW_WIDTH_CHOICES[0]);
-    for (const limit of ROW_WIDTH_CHOICES.slice(1)) { const candidate = arrange(limit); if (betterArrangement(candidate, arranged, fitScale, MAX_GRAPH_WIDTH)) arranged = candidate; }
-    const { aimPos, cellPos } = arranged;
-    const position = (node: GraphNode) => {
-      if (node.kind === 'aim') return aimPos.get(node.id) ?? { x: 0, y: 40 };
-      const proposal = goalProposal.get(node.id);
-      if (proposal) { const cell = cellPos.get(proposal.id) ?? { x: 0, y: 0 }; return { x: cell.x, y: cell.y + GOAL_DROP + depthOf(node.id) * GOAL_PITCH }; }
-      const cell = cellPos.get(`loose:${node.aim_id}`) ?? aimPos.get(node.aim_id) ?? { x: 0, y: 0 };
-      return { x: cell.x, y: cell.y + GOAL_DROP + (looseRows.get(node.id) ?? 0) * GOAL_PITCH };
-    };
+    const drawnGoalProposal = new Set(visibleProposals.filter(p => p.accepted_goal_id).map(p => p.accepted_goal_id as string));
+    const base = layoutGraph(graphLayout, graph.aims, graph.goals, visibleProposals, data.edges);
+    const owners = Object.fromEntries([...data.goals, ...data.proposals].map(item => [item.id, item.aim_id]));
+    const manual = graphLayout === 'manual' ? placeNewNodes(base, preferences.draft, owners) : null;
+    // A first manual layout starts from the automatic layout without marking every card new.
+    const saved = graphLayout === 'manual' && Object.keys(preferences.draft).length ? manual!.positions : base;
+    setNewNodeIds(graphLayout === 'manual' && Object.keys(preferences.draft).length ? manual!.added : new Set());
+    const position = (node: { id: string }) => saved[node.id] ?? base[node.id] ?? { x: 0, y: 0 };
     const proposalLabel = (proposal: Proposal) => isCriteria(proposal) ? criteriaLabel(proposal) : ({ open: '검토 중', accepted: '과제로 확정됨', closed: '닫힘' }[proposal.status] ?? stateName(proposal.status));
-    const proposalNodes: Node[] = visibleProposals.map(proposal => ({ id: proposal.id, position: saved[proposal.id] ?? cellPos.get(proposal.id) ?? { x: 0, y: 0 }, data: { label: <><strong>접근안 · Proposal <small className="node-id">{proposal.id}</small></strong><span>{proposalTitle(proposal.direction)}</span><em className={`state-badge proposal-${proposal.status}`}>{proposalLabel(proposal)}</em></> }, className: `graph-node proposal ${proposal.status} ${proposal.status === 'closed' || SETTLED_GOAL_PHASES.has(data.goals.find(goal => goal.id === proposal.accepted_goal_id)?.phase ?? '') ? 'settled' : ''}` }));
-    setFlowNodes([...data.nodes.filter(node => node.kind === 'aim' ? visibleAimIds.has(node.id) : visibleGoalIds.has(node.id)).map(node => ({ id: node.id, position: saved[node.id] ?? position(node), data: { label: <><strong>{node.kind === 'aim' ? '목표 · Aim' : '과제 · Goal'} <small className="node-id">{node.id}</small></strong><span>{node.label}</span><em className={`state-badge ${node.phase}`}>{stateName(node.phase)}{node.kind === 'goal' && verificationVoided(node, data) ? ' · 검증 무효' : ''}{node.dependency_blocked ? ' · 의존성 대기' : ''}{node.kind === 'goal' && node.phase === 'active' && data.attempts.filter(item => item.goal_id === node.id).at(-1)?.outcome === 'failed' ? ' · 최근 실행 실패' : ''}{node.kind === 'goal' && data.goals.find(item => item.id === node.id)?.held ? ' · 실행 보류' : ''}</em>{node.kind === 'goal' && <FollowNotes edges={data.edges} goalId={node.id} />}{node.kind === 'aim' && linkSummary((data.aim_links ?? []).filter(link => link.aim_id === node.id)) && <small className="link-summary">{linkSummary((data.aim_links ?? []).filter(link => link.aim_id === node.id))}</small>}{node.kind === 'aim' && graph.collapsible.has(node.id) && <CollapseToggle note={graph.collapsed.get(node.id)} expanded={expandedAims.has(node.id)} onToggle={() => toggleExpanded(node.id)} />}</> }, className: `graph-node ${node.kind} ${node.dependency_blocked ? 'blocked' : ''} ${node.phase === 'stopped' || node.phase === 'abandoned' ? 'settled' : ''}` })), ...proposalNodes]);
+    const proposalNodes: Node[] = visibleProposals.map(proposal => ({ id: proposal.id, position: position(proposal), data: { label: <><strong>접근안 · Proposal <small className="node-id">{proposal.id}</small></strong><span>{proposalTitle(proposal.direction)}</span><em className={`state-badge proposal-${proposal.status}`}>{proposalLabel(proposal)}</em></> }, className: `graph-node proposal ${proposal.status} ${proposal.status === 'closed' || SETTLED_GOAL_PHASES.has(data.goals.find(goal => goal.id === proposal.accepted_goal_id)?.phase ?? '') ? 'settled' : ''}` }));
+    setFlowNodes([...data.nodes.filter(node => node.kind === 'aim' ? visibleAimIds.has(node.id) : visibleGoalIds.has(node.id)).map(node => ({ id: node.id, position: position(node), data: { label: <><strong>{node.kind === 'aim' ? '목표 · Aim' : '과제 · Goal'} <small className="node-id">{node.id}</small></strong><span>{node.label}</span><em className={`state-badge ${node.phase}`}>{stateName(node.phase)}{node.kind === 'goal' && verificationVoided(node, data) ? ' · 검증 무효' : ''}{node.dependency_blocked ? ' · 의존성 대기' : ''}{node.kind === 'goal' && node.phase === 'active' && data.attempts.filter(item => item.goal_id === node.id).at(-1)?.outcome === 'failed' ? ' · 최근 실행 실패' : ''}{node.kind === 'goal' && data.goals.find(item => item.id === node.id)?.held ? ' · 실행 보류' : ''}</em>{node.kind === 'goal' && <FollowNotes edges={data.edges} goalId={node.id} />}{node.kind === 'aim' && linkSummary((data.aim_links ?? []).filter(link => link.aim_id === node.id)) && <small className="link-summary">{linkSummary((data.aim_links ?? []).filter(link => link.aim_id === node.id))}</small>}{node.kind === 'aim' && graph.completed.has(node.id) && <button className="nodrag nopan current-summary" onClick={event => { event.stopPropagation(); toggleExpanded(node.id); }}>{expandedAims.has(node.id) ? '완료 이력 접기' : `완료 과제 ${graph.completed.get(node.id)}개 펼치기`}</button>}{node.kind === 'aim' && graph.collapsible.has(node.id) && <CollapseToggle note={graph.collapsed.get(node.id)} expanded={expandedAims.has(node.id)} onToggle={() => toggleExpanded(node.id)} />}</> }, className: `graph-node ${node.kind} ${node.dependency_blocked ? 'blocked' : ''} ${node.phase === 'stopped' || node.phase === 'abandoned' ? 'settled' : ''}` })), ...proposalNodes]);
     setFlowEdges(graphEdges(data.edges, visibleProposals, visibleAimIds, visibleGoalIds, drawnGoalProposal));
-    if (flowInstance && fitDue(refit.current, loadedDatabase.current, workspace?.database ?? null)) { refit.current = false; window.setTimeout(() => { const canvas = document.querySelector('.react-flow')?.getBoundingClientRect(); const bounds = flowInstance.getNodesBounds(flowInstance.getNodes()); void flowInstance.fitView({ padding: FIT_PADDING, maxZoom: 1.1, minZoom: canvas ? startMinZoom(bounds, canvas) : READABLE_START, duration: 200 }); }, 60); }
-  }, [data, archivedIds, workspaceId, workspace?.database, setFlowNodes, showProposals, graphLayout, graphFilter, expandedAims, positionsKey, flowInstance]);
+    if (flowInstance && fitDue(refit.current, loadedDatabase.current, workspace?.database ?? null)) {
+      refit.current = false;
+      const whole = forceWholeFit.current; forceWholeFit.current = false;
+      const viewport = whole ? undefined : preferences.viewports[graphLayout];
+      const timer = window.setTimeout(() => {
+        if (viewport) void flowInstance.setViewport(viewport);
+        else { const canvas = document.querySelector('.react-flow')?.getBoundingClientRect(); const bounds = flowInstance.getNodesBounds(flowInstance.getNodes()); void flowInstance.fitView({ padding: FIT_PADDING, maxZoom: 1.1, minZoom: whole ? 0.05 : canvas ? startMinZoom(bounds, canvas) : READABLE_START, duration: 0 }); }
+      }, 60);
+      return () => window.clearTimeout(timer);
+    }
+  }, [data, archivedIds, workspaceId, workspace?.database, setFlowNodes, showProposals, graphLayout, graphFilter, expandedAims, flowInstance, preferences.draft, layoutRevision]);
 
   const runCommand = async (commandName: string, args: string[], notice?: string): Promise<boolean> => {
     if (!isTauri()) { setError('변경은 Tauri 데스크톱 앱에서만 실행할 수 있습니다.'); return false; }
@@ -420,10 +360,9 @@ export function Workspace() {
     if (await runCommand(command, args(form))) form.querySelectorAll<HTMLInputElement>('[data-remember]').forEach(field => { try { localStorage.setItem(`goal-loop.actor.${field.dataset.remember}`, field.value.trim()); } catch { /* optional convenience */ } });
   };
   const savePosition = (_event: unknown, node: Node) => {
-    // A plain click also ends a drag gesture; only persist an actual move.
     const origin = dragOrigin.current; dragOrigin.current = null;
-    if (origin && Math.abs(origin.x - node.position.x) < 2 && Math.abs(origin.y - node.position.y) < 2) return;
-    try { const key = positionsKey; const saved = JSON.parse(localStorage.getItem(key) ?? '{}'); saved[node.id] = node.position; localStorage.setItem(key, JSON.stringify(saved)); } catch { /* local placement is optional */ }
+    if (graphLayout !== 'manual' || (origin && Math.abs(origin.x - node.position.x) < 2 && Math.abs(origin.y - node.position.y) < 2)) return;
+    preferences.edit(Object.fromEntries(flowNodes.map(item => [item.id, item.id === node.id ? node.position : item.position])));
   };
   const selectedAim = selection?.kind === 'aim' ? data?.aims.find(aim => aim.id === selection.id) : undefined;
   const selectedProposal = selection?.kind === 'proposal' ? data?.proposals.find(proposal => proposal.id === selection.id) : undefined;
@@ -476,9 +415,10 @@ export function Workspace() {
   const contextAimId = selectedAim?.id ?? activeGoal?.aim_id ?? selectedProposal?.aim_id;
   const selectedNodeId = selection?.kind === 'aim' || selection?.kind === 'goal' ? selection.id : selection?.kind === 'attempt' ? activeGoal?.id : selection?.kind === 'proposal' ? (showProposals ? selectedProposal?.id : selectedProposal?.aim_id) : undefined;
   const highlighted = highlightFlow(flowNodes, routeDependencies(flowEdges, flowNodes), data?.edges ?? [], selectedNodeId);
-  const displayNodes = highlighted.nodes; const displayEdges = emphasizeConnected(highlighted.edges, selectedNodeId);
+  const displayNodes: Node[] = highlighted.nodes.map(node => ({ ...node, className: `${node.className ?? ''}${newNodeIds.has(node.id) ? ' new-layout-node' : ''}` })); const displayEdges = emphasizeConnected(highlighted.edges, selectedNodeId);
   // Reset and the refresh button fit the graph again; focus reloads and reloads after a command keep the current view.
-  const resetLayout = () => { try { localStorage.removeItem(positionsKey); } catch { /* no storage */ } refit.current = true; void load(); };
+  const resetLayout = () => { forceWholeFit.current = true; refit.current = true; setLayoutRevision(value => value + 1); };
+  const currentPositions = () => Object.fromEntries(flowNodes.map(node => [node.id, node.position]));
   const beginAim = () => { setView('workspace'); setSelection(null); setComposer('aim'); };
   const selectRecord = (value: Selection) => { setComposer(null); setSelection(value); };
   const renameWorkspace = async (name: string) => { if (!isTauri() || !workspace) return; name = name.trim(); if (!name || name === workspace.name) { setWorkspaceDialog(null); return; } try { const renamed = await invoke<WorkspaceRecord>('workspace_rename', { workspaceId: workspace.id, name }); setWorkspaces(current => current.map(item => item.id === renamed.id ? renamed : item)); setWorkspaceDialog(null); setNotice('프로젝트 이름을 바꿨습니다.'); } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); } };
@@ -491,7 +431,7 @@ export function Workspace() {
     {view === 'workspace' && <div className={`workspace-grid${navigatorCollapsed ? ' navigator-collapsed' : ''}`} style={{ '--left-pane': `${paneWidths.left}px`, '--right-pane': `${paneWidths.right}px` } as React.CSSProperties}>
       <AimNavigator collapsed={navigatorCollapsed} onCollapsedChange={setNavigatorCollapsed} aims={visibleData.aims} goals={visibleData.goals} selected={contextAimId ? { kind: 'aim', id: contextAimId } : null} onSelect={selectRecord} onCreate={beginAim} hidden={[...data.aims.filter(item => archivedIds.has(item.id)).map(item => ({ id: item.id, label: `목표 · ${item.description}` })), ...data.proposals.filter(item => archivedIds.has(item.id)).map(item => ({ id: item.id, label: `접근안 · ${proposalTitle(item.direction)}` })), ...data.goals.filter(item => archivedIds.has(item.id)).map(item => ({ id: item.id, label: `과제 · ${item.target}` }))]} onRestore={restore} />
       <PaneSplitter side="left" value={paneWidths.left} onChange={left => setPaneWidths(current => ({ ...current, left }))} />
-      <section className="canvas-panel" aria-label="목표와 과제 구조"><div className="panel-heading"><div><h2>목표 구조</h2><p>목표 → 접근안 → 과제의 흐름을 봅니다. 항목을 누르면 상세가 열리고 그 항목의 연결선이 진해집니다.</p></div><div className="canvas-actions"><button className="quiet" onClick={resetLayout}>배치 초기화</button></div></div><div className="graph-legend"><label className="legend-toggle layout-choice">배치 <select aria-label="그래프 배치" value={graphLayout} onChange={event => setGraphLayout(event.target.value as GraphLayout)}><option value="columns">접근안별 열</option><option value="list">목록</option></select></label><label className="legend-toggle" title={graphLayout === 'list' ? '목록 배치에서는 접근안을 그리지 않습니다' : undefined}><input type="checkbox" checked={showProposals && graphLayout === 'columns'} disabled={graphLayout === 'list'} onChange={event => setShowProposals(event.target.checked)} />접근안 표시</label><GraphFilterMenu filter={graphFilter} onChange={setGraphFilter} hidden={graphVisibility(data ?? { aims: [], goals: [], proposals: [] } as unknown as Projection, archivedIds, graphFilter, showProposals, graphLayout).hidden} counts={filterCounts(data, archivedIds)} /><div className="legend-items" aria-label="연결선 범례">{showProposals && graphLayout === 'columns' ? <span>{legendLine('proposal')}{legendLine('accepted')}목표 → 접근안 → 과제</span> : <span>{legendLine('aim')}목표 → 과제</span>}<span>{legendLine('aim-parent')}하위 목표</span><span>{legendLine('parent')}상위 과제</span><span>{legendLine('dependency')}검증 의존성</span><span>{legendLine('follows')}이어받음</span></div></div>{visibleData.aims.length ? <ReactFlow key={uiScale} nodes={displayNodes} edges={displayEdges} nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES} nodesConnectable={false} onInit={instance => { refit.current = true; setFlowInstance(instance); }} minZoom={0.05} fitView fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1.1, minZoom: READABLE_START }} onNodesChange={onNodesChange} onNodeDragStart={(_, node) => { dragOrigin.current = { ...node.position }; }} onNodeDragStop={savePosition} onNodeClick={(_, node) => { if (node.id.startsWith('proposal-')) { selectRecord({ kind: 'proposal', id: node.id }); return; } const source = visibleData.nodes.find(item => item.id === node.id); selectRecord(source ? { kind: source.kind, id: source.id } : null); }}><Background gap={20} /><Controls fitViewOptions={{ padding: 0.05, maxZoom: 1.1, minZoom: 0.05 }} /></ReactFlow> : <EmptyWorkspace onStart={beginAim} />}</section>
+      <section className="canvas-panel" aria-label="목표와 과제 구조"><div className="panel-heading"><div><h2>목표 구조</h2><p>목표 → 접근안 → 과제의 흐름을 봅니다. 항목을 누르면 상세가 열리고 그 항목의 연결선이 진해집니다.</p></div><div className="canvas-actions">{graphLayout === 'manual' ? <><span role="status">{preferences.dirty ? '저장 전 변경 있음' : Object.keys(preferences.saved).length ? '저장된 배치' : '위치를 옮겨 저장하세요'}{newNodeIds.size > 0 && ` · 새 항목 ${newNodeIds.size}개`}</span><button className="quiet" onClick={() => { if (preferences.save(currentPositions())) setNotice('사용자 배치를 저장했습니다.'); }}>위치 저장</button><button className="quiet" disabled={!preferences.dirty} onClick={preferences.cancel}>변경 취소</button></> : <button className="quiet" onClick={() => preferences.copy(currentPositions(), flowInstance?.getViewport())}>현재 배치를 사용자 배치로 복사</button>}<button className="quiet" onClick={resetLayout}>전체 보기</button></div></div><div className="graph-legend"><label className="legend-toggle layout-choice">보기 방식 <select aria-label="보기 방식" value={graphLayout} onChange={event => preferences.switchView(event.target.value as GraphLayout, flowInstance?.getViewport())}>{Object.entries(VIEW_NAMES).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label><label className="legend-toggle" title={graphLayout === 'current' ? '현재 작업 중심에서는 열린 접근안을 항상 표시합니다' : undefined}><input type="checkbox" checked={graphLayout === 'current' || showProposals} disabled={graphLayout === 'current'} onChange={event => setShowProposals(event.target.checked)} />접근안 표시</label><GraphFilterMenu filter={graphFilter} onChange={setGraphFilter} hidden={graphVisibility(data ?? { aims: [], goals: [], proposals: [] } as unknown as Projection, archivedIds, graphFilter, showProposals, graphLayout).hidden} counts={filterCounts(data, archivedIds)} /><div className="legend-items" aria-label="연결선 범례">{(showProposals || graphLayout === 'current') ? <span>{legendLine('proposal')}{legendLine('accepted')}목표 → 접근안 → 과제</span> : <span>{legendLine('aim')}목표 → 과제</span>}<span>{legendLine('aim-parent')}하위 목표</span><span>{legendLine('parent')}상위 과제</span><span>{legendLine('dependency')}검증 의존성</span><span>{legendLine('follows')}이어받음</span></div></div>{visibleData.aims.length ? <ReactFlow key={uiScale} nodes={displayNodes} edges={displayEdges} nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES} nodesConnectable={false} nodesDraggable={graphLayout === 'manual'} onMoveEnd={(_, viewport) => { if (!refit.current) preferences.rememberViewport(viewport); }} onInit={instance => { refit.current = true; setFlowInstance(instance); }} minZoom={0.05} fitView fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1.1, minZoom: READABLE_START }} onNodesChange={onNodesChange} onNodeDragStart={(_, node) => { dragOrigin.current = { ...node.position }; }} onNodeDragStop={savePosition} onNodeClick={(_, node) => { if (node.id.startsWith('proposal-')) { selectRecord({ kind: 'proposal', id: node.id }); return; } const source = visibleData.nodes.find(item => item.id === node.id); selectRecord(source ? { kind: source.kind, id: source.id } : null); }}><Background gap={20} /><Controls fitViewOptions={{ padding: 0.05, maxZoom: 1.1, minZoom: 0.05 }} /></ReactFlow> : <EmptyWorkspace onStart={beginAim} />}</section>
       <PaneSplitter side="right" value={paneWidths.right} onChange={right => setPaneWidths(current => ({ ...current, right }))} />
       <aside className="inspector">{error && <ErrorNotice raw={error} onClose={() => setError('')} />}<Inspector onOpenProject={folder => void openLinkedProject(folder)} ao={aoStatus} onCreateAim={beginAim} onRetry={retryNow} hiddenIds={archivedIds} onRestore={restore} aim={selectedAim} proposal={selectedProposal} goal={activeGoal} attempt={selectedAttempt} data={data} activity={activity} admission={admission} busy={busy} onSelect={selectRecord} submit={submit} run={run} onArchive={archive} focus={selection?.focus} actions={scopedActions} allActions={visibleActions} onOpenInbox={() => setView('inbox')} composer={composer} onCancelComposer={() => setComposer(null)} /></aside>
     </div>}
@@ -723,7 +663,7 @@ export function betterArrangement(candidate: { width: number; height: number }, 
   return scale(candidate) > scale(current) * 1.02;
 }
 
-export type GraphLayout = 'columns' | 'list';
+export type GraphLayout = import('./graph-layouts').GraphView;
 // Each finished state is hidden on its own, so verified Goals can stay while stopped ones go (goal-169).
 export type GraphFilter = { hideAchievedAims: boolean; hideAbandonedAims: boolean; hideVerifiedGoals: boolean; hideStoppedGoals: boolean; hideClosedProposals: boolean; collapseDoneAims: boolean };
 export const NO_GRAPH_FILTER: GraphFilter = { hideAchievedAims: false, hideAbandonedAims: false, hideVerifiedGoals: false, hideStoppedGoals: false, hideClosedProposals: false, collapseDoneAims: false };
@@ -777,17 +717,21 @@ export function graphVisibility(data: Projection, archivedIds: Set<string>, filt
   const aims = baseAims.filter(aim => !foldedAims.has(aim.id));
   const aimIds = new Set(aims.map(aim => aim.id));
   const shown = (aimId: string) => aimIds.has(aimId) && !collapsed.has(aimId);
-  const goals = passingGoals.filter(goal => shown(goal.aim_id));
+  const completed = new Map<string, number>();
+  if (layout === 'current') for (const aim of aims) {
+    const count = passingGoals.filter(goal => goal.aim_id === aim.id && settled(goal.phase)).length;
+    if (count && shown(aim.id)) completed.set(aim.id, count);
+  }
+  const goals = passingGoals.filter(goal => shown(goal.aim_id) && (layout !== 'current' || !settled(goal.phase) || expanded.has(goal.aim_id)));
   const goalIds = new Set(goals.map(goal => goal.id));
   const candidates = data.proposals.filter(proposal => shown(proposal.aim_id) && !archivedIds.has(proposal.id) && proposal.status !== 'superseded');
-  const layoutProposals = layout === 'columns'
-    ? candidates.filter(proposal => proposal.status !== 'closed' || !filter.hideClosedProposals).filter(proposal => !proposal.accepted_goal_id || goalIds.has(proposal.accepted_goal_id))
-    : [];
-  const proposals = showProposals && layout === 'columns' ? layoutProposals : [];
+  const layoutProposals = candidates.filter(proposal => proposal.status !== 'closed' || !filter.hideClosedProposals)
+    .filter(proposal => !proposal.accepted_goal_id || goalIds.has(proposal.accepted_goal_id));
+  const proposals = layout === 'current' ? layoutProposals.filter(p => p.status === 'open') : showProposals ? layoutProposals : [];
   return {
     // Undrawn Proposals without a Goal would only leave empty columns.
     aims, goals, proposals, layoutProposals: proposals.length ? layoutProposals : layoutProposals.filter(proposal => proposal.accepted_goal_id),
-    collapsed, collapsible,
+    collapsed, collapsible, completed,
     hidden: {
       aims: data.aims.filter(aim => !archivedIds.has(aim.id)).length - aims.length,
       goals: data.goals.filter(goal => !archivedIds.has(goal.id)).length - goals.length,
