@@ -39,6 +39,7 @@ try {
   const stable = async () => { await page.waitForTimeout(350); };
   for (const view of ['list', 'columns', 'current']) {
     await choice.selectOption(view); await stable();
+    if (view === 'current') await page.getByRole('checkbox', { name: '접근안 표시' }).check();
     await page.getByRole('button', { name: '전체 보기', exact: true }).click(); await stable();
     const all = await positions(); let overlaps = 0;
     const boxes = await page.locator('.react-flow__node').evaluateAll(ns => ns.map(n => { const b = n.getBoundingClientRect(); return { id: n.dataset.id, x: b.x, y: b.y, w: b.width, h: b.height }; }));
@@ -70,8 +71,8 @@ try {
   const initial = (await positions())[selected.id];
   const drag = async () => {
     const box = await node(selected.id).boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + 30);
-    await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 90, box.y + 70, { steps: 10 }); await page.mouse.up(); await stable();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 90, box.y + box.height / 2 + 40, { steps: 10 }); await page.mouse.up(); await stable();
   };
   await drag();
   assert.notDeepEqual((await positions())[selected.id], initial);

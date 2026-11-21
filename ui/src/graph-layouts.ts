@@ -90,15 +90,18 @@ export function layoutGraph(view: GraphView, aims: Aim[], goals: Goal[], proposa
     result[aim.id] = { x: depth * 40, y };
     const own = goals.filter(g => g.aim_id === aim.id);
     if (view === 'current') own.sort((a, b) => Number(settled(a.phase)) - Number(settled(b.phase)));
+    const ownProposals = proposals.filter(p => p.aim_id === aim.id);
+    // In the horizontal list, the recorded flow is Aim → Proposal → Goal.
+    const goalColumn = view === 'list' && ownProposals.length ? 640 : 320;
     let itemY = y;
-    for (const goal of own) { result[goal.id] = { x: 320 + depth * 40, y: itemY }; itemY += 180; }
+    for (const goal of own) { result[goal.id] = { x: goalColumn + depth * 40, y: itemY }; itemY += 180; }
     let proposalIndex = 0;
-    for (const p of proposals.filter(p => p.aim_id === aim.id)) {
+    for (const p of ownProposals) {
       if (view === 'current') {
         result[p.id] = { x: 320 + depth * 40 + (proposalIndex % 3) * 260, y: itemY + Math.floor(proposalIndex / 3) * 160 };
         proposalIndex++; continue;
       }
-      result[p.id] = { x: 640 + depth * 40, y: p.accepted_goal_id && result[p.accepted_goal_id] ? result[p.accepted_goal_id].y : itemY };
+      result[p.id] = { x: 320 + depth * 40, y: p.accepted_goal_id && result[p.accepted_goal_id] ? result[p.accepted_goal_id].y : itemY };
       if (!p.accepted_goal_id || !result[p.accepted_goal_id]) itemY += 150;
     }
     y = Math.max(y + 210, itemY + Math.ceil(proposalIndex / 3) * 160 + 60);

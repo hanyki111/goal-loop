@@ -574,7 +574,7 @@ button.danger-action:hover:not(:disabled){background:#fef2f2;border-color:#f8717
 .replaced-criteria li small{color:#64748b;font-size:calc(11px * var(--ui-scale))}
 
 /* Graph views and explicit manual placement. */
-.canvas-actions { flex-wrap: wrap; justify-content: flex-end; }
+.canvas-actions { display: flex; align-items: center; gap: calc(8px * var(--ui-scale)); flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
 .canvas-actions [role="status"] { font-size: 12px; color: var(--muted, #64748b); }
 .current-summary { margin-top: 8px; font-size: 11px; padding: 4px 7px; }
 .graph-node:has(.current-summary) { max-height: none; }
