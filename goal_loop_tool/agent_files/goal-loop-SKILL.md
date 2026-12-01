@@ -48,8 +48,13 @@ linked journal invalidates it (this journal's records never change by themselves
   only part is met, the user picks one path: (A) `not_satisfied`, then a repair Attempt on the same Contract; (B) the
   missing part is too large or different: `contract-revise` to narrow the criterion with a reason, judge the rest, and
   carry the missing part to a new Proposal; (C) the criterion wording is ambiguous: `contract-revise` to clarify it
-  before judging; (D) the criterion is met but issues outside it were found: `satisfied` plus a follow-up Proposal.
-  Missing grounds for judging are `inconclusive`, not partial.
+  before judging. Missing grounds for judging are `inconclusive`, not partial.
+- Issues outside the criterion do not block `satisfied` (a delegated judge marks them `기준 밖:` in its reason). After
+  such a Verdict, check each issue: for every one you or the user accept as a real problem, create a follow-up Proposal
+  right away, even if nobody will work on it now; tell the user which issues you did not accept and why. Likewise,
+  when the user decides to split work, create a Proposal for every part, not only the one starting now. A table or
+  note in a project document does not replace the Proposal (`next` and the app read only the journal). Parts whose
+  only reason is a guess are still not created (`goal-loop-planning`, splitting).
 - When Evidence is corrected, use `reviews` to inspect the resulting `under_review` Verdicts and Impact Reviews. `next` must propose the Verdict review first; only after cited Verdicts are no longer under review may an affected Aim Evaluation review be resolved. Neither `reaffirm` nor `invalidate` is automatic.
 - An invalidated Aim Evaluation does not reopen its Aim automatically. Only when no valid Evaluation remains may the user authorize `aim-closure-invalidate`, citing the invalidating record and a reason to resume pursuit.
 - A paused Aim, Goal Hold, or unsatisfied/untrusted Verdict dependency blocks a new Attempt. Read `admission` and `next`; do not suggest `attempt-start` until the user authorizes the relevant resume, Hold clear, or dependency recovery.

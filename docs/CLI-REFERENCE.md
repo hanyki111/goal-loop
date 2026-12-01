@@ -151,7 +151,8 @@ A Verdict has no "partially satisfied" result. Record the verifier's reason with
 recorded Verdict. When only part of a Contract is met: (A) `not_satisfied`, then repair on the
 same Contract; (B) narrow the criterion with `contract-revise` (the reason stays in history) and
 move the rest to a new Proposal; (C) clarify ambiguous wording with `contract-revise` before
-judging; (D) issues outside the criterion do not block `satisfied` — record a follow-up Proposal.
+judging. Issues outside the criterion do not block `satisfied`; create a follow-up Proposal for
+each one accepted as a real problem, even when it will not be worked on now.
 
 Evidence가 나중에 잘못되었거나 불완전한 것으로 확인되면 원 기록을 고치거나 지우지
 않습니다. 정정 사실을 append하고, `reviews`로 under_review Verdict·Aim Evaluation과
