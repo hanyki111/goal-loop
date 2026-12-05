@@ -3,6 +3,7 @@
     "3f09dd58ef740875a066abbbe5fce4c08a966d25f7a145286e0f5be516540501",
     "608705cabb76a8779fdebe6fe8f375e3e269742f788b0ee54b26ab4715065295",
     "62fca78e73cf70f68444eeefed9f7c6a19b163d4bac57e460131f01b8f41ba50",
+    "99136b0a7624441646997ef07fde0eb5d2bb6fe0103fa007f4f2e073aeab90c6",
     "c22cd81fd618fdbea52d0350962a7c4a6f8771c14875ca00627460c2c18333a6"
   ],
   "goal-loop-planning/references/aim-and-asking.md": [
@@ -12,14 +13,20 @@
   "goal-loop-planning/references/approach-and-splitting.md": [
     "1b5aee07cf2a4a6a8b11a1efed06e98fd78d5a3cb7580dadad2ea538432c495a",
     "442096cb1a298d365c40e0cf5daea74605ab8dcd33d6e0f8c6e667b18898eb40",
-    "5003ec138f55edcf141b85d501133bd4b1768184be3095262ed02fc3b0d4637a"
+    "5003ec138f55edcf141b85d501133bd4b1768184be3095262ed02fc3b0d4637a",
+    "d7ad4c56cac63a7c426b7052dfce532afd30cbb1bff66bbe58f4f74e966d59e8"
   ],
   "goal-loop-planning/references/narrowing-a-cause.md": [
+    "2cd1b8740c5c3bb14117b846ee6a73b1df383c6b438fb10502237b0cbb9ed434",
     "81f0803a4cfa0263ab4bbd183c95e283a2cdb66b0bf1b42bc2e543351fa298a1",
     "f92a3d4a9fb191cbfc7c92e26986d93414dc9f23b5b473217238bc9bd2620dbf"
   ],
+  "goal-loop-planning/references/outside-the-frame.md": [
+    "dbf9bcc95825332e82a3cca5d272da9121e2de21865c3cf4aadfc6b63a197c81"
+  ],
   "goal-loop-planning/references/when-stuck.md": [
     "365c2a5fe941a599317eaeb1efd794bbf2630ff6e2d0c8ad7882ce92d16e61f6",
+    "bbed807c6266a7a20fe1017733750328e3471ef047426a51a5041534a290c647",
     "ee56171a914068390e7f8d7ed8f1d8264c51e5e90aa4cc57b281c932f597fe48"
   ],
   "goal-loop/SKILL.md": [

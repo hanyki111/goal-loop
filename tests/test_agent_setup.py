@@ -122,7 +122,8 @@ class AgentSetupTests(unittest.TestCase):
         files = skill_files("goal-loop-planning")
         references = {inner for inner in files if inner.startswith("references/")}
         self.assertEqual(references, {"references/aim-and-asking.md", "references/approach-and-splitting.md",
-                                      "references/narrowing-a-cause.md", "references/when-stuck.md"})
+                                      "references/narrowing-a-cause.md", "references/outside-the-frame.md",
+                                      "references/when-stuck.md"})
         for inner in references:
             self.assertIn(f"`{inner}`", text)
             self.assertTrue(files[inner].startswith("# "), inner)
