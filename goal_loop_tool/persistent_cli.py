@@ -27,7 +27,7 @@ from .codex_runtime import CodexExecProfile
 from .model import AttemptOutcome, EvidenceAttachment, GoalIdentity, ReviewDisposition, VerdictResult, VerdictValidity
 from .persistent import PersistentGoalLoop, replay_journal
 from .project import (
-    ProjectLocationError, artifacts_dir_for, discover_project_database, init_project, normalize_reference,
+    ProjectLocationError, artifacts_dir_for, attachment_status, discover_project_database, init_project, normalize_reference,
     project_database, project_root_for, store_attachment,
 )
 from .repository import SqliteEventRepository
@@ -316,7 +316,7 @@ _COMMAND_HELP = {
         "workspaces",
     ),
     "doctor": (
-        "SQLite 무결성, projection checkpoint, schema version을 점검합니다.",
+        "SQLite 무결성, projection checkpoint, schema version과 첨부 파일이 기록할 때와 같은지 점검합니다. 첨부가 많으면 몇 분 걸릴 수 있습니다.",
         "doctor",
     ),
     "backup": (
@@ -1475,6 +1475,20 @@ def _import_ao_evidence(loop, database: Path, dispatched, actor: str) -> dict:
     return {"evidence_id": evidence.id}
 
 
+def _read_ahead(database: Path) -> None:
+    """Read the journal file once in order, so SQLite finds its pages in the OS cache.
+
+    SQLite asks for one 4KB page at a time; on a busy hard disk that took two minutes for a 14MB journal.
+    Call it before the first connection: on POSIX, closing the file drops this process's SQLite locks.
+    """
+    try:
+        with open(database, "rb") as handle:
+            while handle.read(1024 * 1024):
+                pass
+    except OSError:
+        pass  # a new journal, or a problem SQLite reports better
+
+
 def _overview_text(database: Path, aim_scope: str | None, show_all: bool, enforce_authority: bool) -> str:
     """Read the journal afresh and draw the overview; nothing is appended."""
     from .overview import render_overview
@@ -1786,6 +1800,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "guide":
         _show_guide(args.database)
         return
+    _read_ahead(args.database)
     repo = SqliteEventRepository(args.database)
     if args.command == "guided":
         if args.no_prompt:
@@ -1801,7 +1816,13 @@ def main(argv: list[str] | None = None) -> None:
         report = {"integrity": repo.integrity_diagnostics(), "checkpoint_current": repo.projection_checkpoint_is_current(), "schema_version": repo.schema_version()}
         try:
             # Replayed without writing, so doctor still reports on a journal it cannot rebuild.
-            report["broken_aim_links"] = broken_aim_links(replay_journal(SqliteEventRepository.read_only_events(args.database)))
+            replayed = replay_journal(SqliteEventRepository.read_only_events(args.database))
+            # The only place that reads every attachment copy; screens check just that a copy exists.
+            checked = [{"evidence_id": evidence.id, "name": item.name, "sha256": item.sha256,
+                        "status": attachment_status(artifacts_dir_for(args.database), item.name, item.sha256)}
+                       for evidence in replayed.evidence.values() for item in evidence.attachments]
+            report["damaged_attachments"] = [item for item in checked if item["status"] != "preserved"]
+            report["broken_aim_links"] = broken_aim_links(replayed)
         except Exception as error:
             report["broken_aim_links"] = None
             report["aim_links_error"] = f"{type(error).__name__}: {error}"

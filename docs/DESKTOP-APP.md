@@ -43,7 +43,8 @@ delivery state; neither treats technical delivery as completion.
 `impact_reviews` they opened, closure and attribution facts (proposer, closure kind and reason,
 stop reason, abandon reason, hold actor and reason), `project_root`, live `references` on Aims,
 Proposals and Goals (with resolved path and existence), Evidence `attachments` (with copy path
-and `preserved`/`changed`/`missing` status), each Aim's `parent_aim_id` with `aim-parent` graph edges,
+and `preserved`/`missing` status, which only says whether the copy exists; `goal-loop doctor` compares contents and
+lists `changed` or `missing` copies in `damaged_attachments`), each Aim's `parent_aim_id` with `aim-parent` graph edges,
 and each Aim Evaluation's `child_evaluation_ids`. All additions are read-only.
 
 The app opens a **project folder** (`프로젝트 관리 → 프로젝트 폴더 열기`) and keeps its journal in that

@@ -7,7 +7,7 @@ from .persistent import PersistentGoalLoop
 from .aim_links import link_records as aim_link_records
 from .ao_links import runs as ao_runs
 from . import memory_view
-from .project import attachment_path, attachment_status, resolve_reference
+from .project import attachment_path, resolve_reference, stored_digests
 
 
 def goal_graph_projection(loop: PersistentGoalLoop, *, project_root: Path | None = None, artifacts_dir: Path | None = None) -> dict[str, object]:
@@ -23,11 +23,13 @@ def goal_graph_projection(loop: PersistentGoalLoop, *, project_root: Path | None
                             "actor": reference.added_by_actor_id, "resolved": resolved, "exists": exists})
         return records
 
+    stored = stored_digests(artifacts_dir) if artifacts_dir is not None else frozenset()
+
     def attachments(evidence) -> list[dict[str, object]]:
         if artifacts_dir is None:
             return [{**item.__dict__, "path": None, "status": "missing"} for item in evidence.attachments]
         return [{**item.__dict__, "path": str(attachment_path(artifacts_dir, item.name, item.sha256)),
-                 "status": attachment_status(artifacts_dir, item.name, item.sha256)} for item in evidence.attachments]
+                 "status": "preserved" if item.sha256 in stored else "missing"} for item in evidence.attachments]
 
     projection = {
         "schema_version": 19,

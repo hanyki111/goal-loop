@@ -160,7 +160,21 @@ def attachment_path(artifacts_dir: Path, name: str, sha256: str) -> Path:
     return artifacts_dir / sha256 / name
 
 
+def stored_digests(artifacts_dir: Path) -> frozenset[str]:
+    """Digests that have a copy, from one folder listing.
+
+    The screen reads this on every load. Opening each copy instead took minutes on a busy hard disk with
+    thousands of attachments, so contents are compared only by ``doctor`` (attachment_status).
+    """
+    try:
+        with os.scandir(artifacts_dir) as entries:
+            return frozenset(entry.name for entry in entries)
+    except OSError:
+        return frozenset()
+
+
 def attachment_status(artifacts_dir: Path, name: str, sha256: str) -> str:
+    """Reads the whole copy; see stored_digests for the quick check."""
     path = attachment_path(artifacts_dir, name, sha256)
     if not path.is_file():
         return "missing"
