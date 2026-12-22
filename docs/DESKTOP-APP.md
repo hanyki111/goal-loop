@@ -13,7 +13,7 @@ The desktop UI uses Korean display terms decided on 2026-10-03: **목표** (Aim)
 (Verdict), and **목표 달성 평가** (Aim Evaluation). These are display labels only; Core, CLI,
 `ui-projection`, and code identifiers keep the English names.
 
-The first screen is **오늘** (goal-181, `ui/src/SimpleView.tsx`): one thing to do first, then what needs the person's
+The first screen is **지금 할 일** (goal-181, `ui/src/SimpleView.tsx`): one thing to do first, then what needs the person's
 confirmation, what to continue, and what is waiting, all taken from `goal-loop next`. Choosing a 목표 opens a wide page with
 its criteria, the current task, and the task list. It records the same facts under the same rules as the dashboard; a form
 there may run several commands in order (`다 했어요` records the run result, the observation, and the start of verification),

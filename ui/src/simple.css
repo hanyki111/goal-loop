@@ -1,4 +1,4 @@
-/* "오늘" and the Aim page (SimpleView.tsx). Sizes are in em, so the app's scale setting applies through .simple. */
+/* "지금 할 일" and the Aim page (SimpleView.tsx). Sizes are in em, so the app's scale setting applies through .simple. */
 .simple{--ink:#171a21;--sub:#555c69;--line:#dedbd3;--act:#1f45d1;--ok:#0c7443;--warn:#a84a00;--bad:#b3261e;flex:1;min-height:0;display:grid;grid-template-columns:16.5em minmax(0,1fr);background:#fff;color:var(--ink);border:1px solid #dfe5ef;border-radius:14px;overflow:hidden;font-size:calc(16px * var(--ui-scale));line-height:1.6;word-break:keep-all;overflow-wrap:anywhere}
 .simple *{box-sizing:border-box;min-width:0}
 .simple h1,.simple h2,.simple h3,.simple p{margin:0}

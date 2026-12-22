@@ -2,7 +2,7 @@ import React, { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import './simple.css';
 import { actionExplanation, actionTitle, ActionForm, actionScope, AttachmentList, AttachmentPicker, FailureChoices, Field, input, isCriteria, isReplacedCriteria, proposalTitle, stateName, verdictResult, verificationVoided, type Action, type Aim, type Goal, type Projection, type RetryHandler, type Selection } from './Workspace';
 
-// The "오늘" screen and the wide Aim page (goal-181): the same records and rules as the dashboard, asked for in the order a
+// The "지금 할 일" screen and the wide Aim page (goal-181): the same records and rules as the dashboard, asked for in the order a
 // person works. Nothing here decides what may be recorded; every item comes from the next-action list of Core.
 export type Step = { command: string; args: string[] | ((ids: string[]) => string[]) };
 // Runs separate durable commands from one form. ids holds what was recorded, also when a later step was refused.
@@ -260,7 +260,7 @@ function Today({ items, onSelect, onCompose }: { items: TodayItem[]; onSelect: (
   // One next task per Aim is enough to pick from; the Aim page lists the others.
   const seen = new Set(hero?.group === 'go' ? [hero.aimId] : []);
   const go = rest.filter(item => item.group === 'go' && !seen.has(item.aimId) && seen.add(item.aimId));
-  return <><h1>{hero ? '오늘' : '지금 바로 할 일이 없습니다'}</h1>
+  return <><h1>{hero ? '지금 할 일' : '지금 바로 할 일이 없습니다'}</h1>
     {hero ? <section className={'simple-hero ' + itemTone(hero)} aria-label="먼저 할 일"><p>{hero.context || '목표'}</p><h2>{hero.title}</h2><p><b>{hero.state}.</b> {hero.why}</p><button type="button" onClick={() => onSelect(itemSelection(hero))}>{hero.button}</button></section>
       : <><p className="simple-sub">목표를 새로 만들거나, 왼쪽에서 목표를 골라 과제를 추가해 주세요.</p><div className="simple-acts"><button type="button" className="go" onClick={() => onCompose(true)}>새 목표 만들기</button></div></>}
     <ItemList title="내 확인이 필요한 일" items={rest.filter(item => item.group === 'need')} onSelect={onSelect} />
@@ -330,7 +330,7 @@ export function SimpleView(props: ViewProps) {
   const roots = openAims.filter(item => !item.parent_aim_id || !openAims.some(other => other.id === item.parent_aim_id));
   return <div className="simple">
     <nav aria-label="목표">
-      <button type="button" aria-current={!writing && !aim ? 'page' : undefined} onClick={() => onSelect(null)}>오늘</button>
+      <button type="button" aria-current={!writing && !aim ? 'page' : undefined} onClick={() => onSelect(null)}>지금 할 일</button>
       {roots.length > 0 && <h2>진행 중인 목표</h2>}{roots.map(item => aimButton(item, 0))}
       <button type="button" className="new" onClick={() => onCompose(true)}>새 목표</button>
       {closed.length > 0 && <details><summary>끝난 목표 {closed.length}개</summary>{closed.map(item => aimButton(item, 0))}</details>}

@@ -35,7 +35,7 @@ const { readStartView, START_VIEW_KEY, todayItems } = await import('./SimpleView
 const open = async () => { render(<Workspace startView={readStartView()} />); return screen.findByRole('navigation', { name: '목표' }); };
 const type = (label: RegExp | string, value: string) => fireEvent.input(screen.getByLabelText(label, { selector: 'input,textarea' }), { target: { value } });
 
-describe('the "오늘" screen (goal-181)', () => {
+describe('the "지금 할 일" screen (goal-181)', () => {
   beforeEach(() => { vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }); data = projection(); actions = nextActions(); calls = []; refuse = null; localStorage.setItem('goal-loop.actor.executor', '지민'); });
   afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
 
@@ -106,7 +106,7 @@ describe('the "오늘" screen (goal-181)', () => {
     const nav = await open();
     fireEvent.click(within(nav).getByRole('button', { name: '전체 작업함 (3)' }));
     expect(screen.getByRole('heading', { name: '전체 작업함' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '오늘' }));
+    fireEvent.click(screen.getByRole('button', { name: '지금 할 일' }));
     fireEvent.click(within(screen.getByRole('navigation', { name: '목표' })).getByRole('button', { name: '검토함' }));
     expect(screen.getByRole('heading', { name: '검토함' })).toBeTruthy();
     // Looking at a list is not a choice of first screen.
@@ -126,7 +126,7 @@ describe('the "오늘" screen (goal-181)', () => {
     expect(screen.getByRole('button', { name: /전체 작업함/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /검토함/ })).toBeTruthy();
     expect(localStorage.getItem(START_VIEW_KEY)).toBe('workspace'); expect(readStartView()).toBe('workspace');
-    fireEvent.click(screen.getByRole('button', { name: '오늘' }));
+    fireEvent.click(screen.getByRole('button', { name: '지금 할 일' }));
     expect(readStartView()).toBe('today');
   });
 });
