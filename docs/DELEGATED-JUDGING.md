@@ -5,14 +5,22 @@ Commands below use this repository's `.venv`; `goal-loop-judge`, installed with 
 and the `goal-loop` skill describes it for other projects.
 
 Delegated judging (Decision 6, 2026-10-04): Verdicts and Aim evaluations are recorded from the judgment of a
-separate agent that did not execute the work, normally `codex` when `claude` executed (and vice versa).
+separate agent that did not execute the work.
+
+When `claude` executed, the judge is a fresh subagent of the same session (user's decision, 2026-12-22). Run
+`.\.venv\Scripts\python.exe scripts/judge_with_subagent.py goal <goal-id>` (or `aim <aim-id>`) in the background: it makes the
+project copy described below, prints the prompt, schema and answer paths, waits for the subagent to write the answer
+file, and records it unchanged as `claude-subagent`. The subagent does not see the executing conversation, but it is
+the same model family as the executor, so it can share its blind spots; use another `--judge` when that matters.
+The rest of this document describes the command that starts a separate judge CLI.
+
 
 - Use the command, after `verification-begin`:
   `.\.venv\Scripts\python.exe -m goal_loop_tool.delegated_judging goal <goal-id> [--attachments-only] [--note "..."]`
   and, for an Aim, `... delegated_judging aim <aim-id>`. Add `--no-record` to see the judgment without recording it.
 - For a Goal that changed another repository (an AO lane), add `--tree NAME=PATH` before `goal` so the judge gets
   its own copy of that working tree (without `.git`, node_modules linked) and reruns the tests there, never in the original.
-- Pick the judge with `--judge codex|claude|glm` before `goal`/`aim` (default `codex`). `claude` runs a fresh Claude CLI
+- Pick the judge with `--judge codex|claude|glm` before `goal`/`aim` (default `codex`; this checkout sets `claude` in `.goal-loop/judging.json`). `claude` runs a fresh Claude CLI
   session (`claude -p --json-schema`) in the copy and is recorded as `claude-judge`; `glm` is the same CLI pointed at GLM
   and is recorded as `glm`. GLM's connection comes from `.goal-loop/judges.json` (for example
   `{"glm": {"env_from_ps1": "<path>/set-glm.ps1"}}`), is passed only to that process, and is
