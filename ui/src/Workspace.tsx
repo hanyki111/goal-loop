@@ -4,10 +4,11 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import './action-scope.css';
 import { layoutGraph, placeNewNodes, settled, VIEW_NAMES } from './graph-layouts';
 import { useGraphPreferences } from './graph-preferences';
+import { SimpleView, START_VIEW_KEY, type RunSteps } from './SimpleView';
 
 type ReferenceRecord = { id: string; location: string; label: string | null; actor: string; resolved: string; exists: boolean };
 type AttachmentRecord = { name: string; sha256: string; size: number; path: string | null; status: 'preserved' | 'changed' | 'missing' };
-type Aim = { id: string; description: string; phase: string; paused: boolean; currently_achieved: boolean; abandoned_by_actor_id?: string | null; abandon_reason?: string | null; references?: ReferenceRecord[]; parent_aim_id?: string | null };
+export type Aim = { id: string; description: string; phase: string; paused: boolean; currently_achieved: boolean; abandoned_by_actor_id?: string | null; abandon_reason?: string | null; references?: ReferenceRecord[]; parent_aim_id?: string | null };
 type GraphNode = { id: string; aim_id: string; label: string; phase: string; kind: 'aim' | 'goal'; dependency_blocked: boolean };
 type Evidence = { id: string; goal_id: string; attempt_id: string; observation: string; actor: string; attachments?: AttachmentRecord[] };
 type Proposal = { id: string; aim_id: string; direction: string; status: string; accepted_goal_id: string | null; proposed_by_actor_id?: string | null; closure_kind?: string | null; closed_by_actor_id?: string | null; closure_reason?: string | null; criteria_superseded_by_proposal_id?: string | null; references?: ReferenceRecord[] };
@@ -26,6 +27,12 @@ const proposalHasMore = (direction: string) => direction.trim() !== proposalTitl
 // Validity says whether an Evidence correction put a Verdict under review; it does not say whether the
 // Verdict still decides the Goal. The current Verdict is the latest one on the latest Attempt that no other
 // Verdict superseded; every other one is history, labelled by why it no longer decides.
+// React Flow hides a card until it knows its size, and measures it again only when it notices the size went missing. A
+// rebuild that dropped the size could overlap another one and leave every card hidden (goal-180), so rebuilt cards keep it.
+export const keepMeasured = (rebuilt: Node[], shown: Node[]): Node[] => {
+  const sizes = new Map(shown.map(node => [node.id, node.measured]));
+  return rebuilt.map(node => { const measured = sizes.get(node.id); return measured ? { ...node, measured } : node; });
+};
 export function verdictRelations(verdicts: Verdict[], attemptIds: string[]): { current: Verdict | undefined; history: Array<{ verdict: Verdict; label: string }> } {
   const supersededBy = new Map(verdicts.filter(item => item.supersedes_verdict_id).map(item => [item.supersedes_verdict_id as string, item.id]));
   const lastAttempt = attemptIds.length - 1;
@@ -34,7 +41,7 @@ export function verdictRelations(verdicts: Verdict[], attemptIds: string[]): { c
   const current = candidates.at(-1);
   return { current, history: verdicts.filter(item => item !== current).map(item => ({ verdict: item, label: label(item) || '이전 판정' })) };
 }
-type Goal = { id: string; aim_id: string; phase: string; target: string; responsibility: string; current_contract_version: number; verifying_attempt_id: string | null; held: boolean; hold_actor_id?: string | null; hold_reason?: string | null; stopped_by_actor_id?: string | null; stop_reason?: string | null; references?: ReferenceRecord[]; contract: Record<string, string | number | null>; contract_history?: Array<Record<string, string | number | null>> };
+export type Goal = { id: string; aim_id: string; phase: string; target: string; responsibility: string; current_contract_version: number; verifying_attempt_id: string | null; held: boolean; hold_actor_id?: string | null; hold_reason?: string | null; stopped_by_actor_id?: string | null; stop_reason?: string | null; references?: ReferenceRecord[]; contract: Record<string, string | number | null>; contract_history?: Array<Record<string, string | number | null>> };
 type Verdict = { id: string; goal_id: string; attempt_id: string; result: string; validity: string; evidence_ids: string[]; verifier_actor_id: string; reason?: string | null; supersedes_verdict_id?: string | null };
 type AimEvaluation = { id: string; aim_id: string; validity: string; conclusion: string; evaluator_actor_id: string; verdict_ids: string[]; child_evaluation_ids?: string[]; external_evaluation_ids?: string[] };
 type Decision = { id: string; goal_id: string; kind: string; decided_by_actor_id: string; reason: string; target_attempt_id: string | null; contract_version: number | null; consumed_by_attempt_id: string | null };
@@ -43,8 +50,8 @@ type ImpactReviewRecord = { id: string; trigger_verdict_id: string; correction_i
 export type MemoryMention = { date: string; time: string; text: string; file: string; ids: string[] };
 export type MemoryDraft = { record_id: string; subject_id: string; kind: string; text: string; command: string };
 export type MemoryDocument = { exists: boolean; excerpt: string | null; anchor: string | null; anchor_found: boolean };
-type Projection = { aim_links?: AimLink[]; memory_drafts?: MemoryDraft[]; memory_mentions?: MemoryMention[]; memory_documents?: Record<string, MemoryDocument>; ao_runs?: AoRun[]; project_root?: string | null; evidence_corrections?: EvidenceCorrection[]; impact_reviews?: ImpactReviewRecord[]; decisions?: Decision[]; schema_version: number; aims: Aim[]; nodes: GraphNode[]; edges: Array<{ id: string; source: string; target: string; kind: string; actor_id?: string; reason?: string }>; evidence: Evidence[]; proposals: Proposal[]; attempts: Attempt[]; goals: Goal[]; verdicts: Verdict[]; aim_evaluations: AimEvaluation[] };
-type Action = { kind: string; summary: string; subject: { id: string; kind: string }; command_argv: string[]; aim_id?: string };
+export type Projection = { aim_links?: AimLink[]; memory_drafts?: MemoryDraft[]; memory_mentions?: MemoryMention[]; memory_documents?: Record<string, MemoryDocument>; ao_runs?: AoRun[]; project_root?: string | null; evidence_corrections?: EvidenceCorrection[]; impact_reviews?: ImpactReviewRecord[]; decisions?: Decision[]; schema_version: number; aims: Aim[]; nodes: GraphNode[]; edges: Array<{ id: string; source: string; target: string; kind: string; actor_id?: string; reason?: string }>; evidence: Evidence[]; proposals: Proposal[]; attempts: Attempt[]; goals: Goal[]; verdicts: Verdict[]; aim_evaluations: AimEvaluation[] };
+export type Action = { kind: string; summary: string; subject: { id: string; kind: string }; command_argv: string[]; aim_id?: string };
 // An Aim of this journal linked to an Aim of another project's journal, with that Aim's state as read there (projection v18).
 export type AimLink = { aim_id: string; reference_id: string; project: string; database: string; external_aim_id: string; label?: string | null; state: string; reason: string | null; external_aim_description?: string; live_goal_ids?: string[]; valid_evaluation_ids?: string[]; paused_by?: string | null; imported_evaluations: Array<{ id: string; external_evaluation_id: string; still_valid: boolean | null }>; stale_imports: number };
 type Next = { actions: Action[] };
@@ -55,14 +62,14 @@ type RuntimeData = { requests: RuntimeRequest[] };
 export type AoRun = { goal_id: string; ao_project_id: string; ao_goal_id: string; title?: string | null; status?: string | null; review_reason?: string | null; sessions: Array<{ id: string; status?: string | null; created_at?: string | null; updated_at?: string | null; verifiers_passed: number; verifiers_failed: number; recent_failures: Array<{ type?: string | null; reason?: string | null; at?: string | null }>; advisories?: Array<{ clause?: string | null; reason?: string | null; at?: string | null }> }>; commits: Array<{ sha: string; subject?: string | null; committed_at?: string | null }>; evidence_ids: string[]; attempt_ids: string[] };
 export type AoStatusRow = { request_id: string; request_kind: string; status: string; claimed_by?: string | null; attempt_id: string; ao_goal: string; ao_goal_status?: string | null; ao_session?: string | null; ao_session_status?: string | null; waiting_for_human?: { kind: string; question: string; requested_at?: string } | null; next?: string[] };
 type ActivityCard = { recorded_at: string; title: string; detail: string; subject: string | null; actor_id: string | null; status: string };
-type Selection = { kind: 'aim' | 'goal' | 'attempt' | 'proposal'; id: string; focus?: 'contract' | 'add-proposal' | 'stop' } | null;
+export type Selection = { kind: 'aim' | 'goal' | 'attempt' | 'proposal'; id: string; focus?: 'contract' | 'add-proposal' | 'stop' } | null;
 type WorkspaceRecord = { id: string; name: string; database: string | null; project?: string | null };
 type WorkspaceRegistry = { workspaces: WorkspaceRecord[] };
 type WorkspaceDeleteResult = { deleted_workspace_id: string; workspaces: WorkspaceRecord[] };
 
-const input = (form: HTMLFormElement, name: string) => String(new FormData(form).get(name) ?? '').trim();
+export const input = (form: HTMLFormElement, name: string) => String(new FormData(form).get(name) ?? '').trim();
 const actionIds = (action: Action, prefix: string) => action.command_argv.filter(item => new RegExp(`^${prefix}\\d`).test(item));
-const stateName = (value: string) => ({ open: '진행 중', achieved: '달성됨', proposed: '제안됨', accepted: '확정됨', committed: '실행 준비됨', superseded: '대체됨', running: '실행 중', succeeded: '성공으로 기록됨', verifying: '검증 중', verified: '검증됨', failed: '실패로 기록됨', active: '실행 진행 중', stopped: '중단됨', cancelled: '취소로 기록됨', unknown: '결과 불명', closed: '닫힘', abandoned: '그만둠' }[value] ?? value);
+export const stateName = (value: string) => ({ open: '진행 중', achieved: '달성됨', proposed: '제안됨', accepted: '확정됨', committed: '실행 준비됨', superseded: '대체됨', running: '실행 중', succeeded: '성공으로 기록됨', verifying: '검증 중', verified: '검증됨', failed: '실패로 기록됨', active: '실행 진행 중', stopped: '중단됨', cancelled: '취소로 기록됨', unknown: '결과 불명', closed: '닫힘', abandoned: '그만둠' }[value] ?? value);
 export const actionTitle = (kind: string) => ({ import_linked_evaluation: '연결된 목표의 달성 평가 가져오기', create_aim: '새 목표 만들기', create_proposal: '접근안 추가', accept_proposal: '이 접근안을 과제로 확정', start_attempt: '실행 시작', start_retry_attempt: '재시도 시작', start_repair_attempt: '보완 실행 시작', start_reverification_attempt: '재검증 실행 시작', complete_attempt: '실행 결과 기록', record_evidence: '관찰 근거 기록', record_additional_evidence: '관찰 근거 추가', begin_verification: '검증 시작', submit_verdict: '검증 판단 기록', submit_superseding_verdict: '검증 판단 다시 기록', decide_retry: '재시도 결정', decide_reverification: '재검증 결정', evaluate_aim: '목표 달성 평가', clear_goal_hold: '실행 보류 해제', resume_aim: '목표 다시 진행', resolve_verdict_review: '검증 판단 검토 종결', resolve_aim_evaluation_review: '목표 달성 평가 검토 종결', inspect_goal_dependency: '선행 과제 기다림' }[kind] ?? '다음 행동');
 type PaneWidths = { left: number; right: number };
 const PANE_WIDTHS_KEY = 'goal-loop.pane-widths.v1';
@@ -120,7 +127,7 @@ export function scopedNextActions(data: Projection, actions: Action[], selection
   });
 }
 
-function Field({ name, label, multiline = false, defaultValue = '', autoFocus = false, remember, hint, exclude, optional = false }: { name: string; label: string; multiline?: boolean; defaultValue?: string; autoFocus?: boolean; remember?: string; hint?: string; exclude?: string; optional?: boolean }) {
+export function Field({ name, label, multiline = false, defaultValue = '', autoFocus = false, remember, hint, exclude, optional = false }: { name: string; label: string; multiline?: boolean; defaultValue?: string; autoFocus?: boolean; remember?: string; hint?: string; exclude?: string; optional?: boolean }) {
   const stop = (event: React.SyntheticEvent) => event.stopPropagation();
   if (remember) {
     const key = `goal-loop.actor.${remember}`;
@@ -155,7 +162,7 @@ function ContextAction({ actions, data, busy, submit, run, showTechnical = true 
   return <section className="context-action" key={`${action.kind}:${action.subject.id}`}><span className="eyebrow">지금 할 일</span><h3>{actionTitle(action.kind)}</h3><p>{actionExplanation(action.kind)}</p><ActionForm key={`${action.kind}:${action.subject.id}:${action.command_argv.join(' ')}`} action={action} data={data} busy={busy} submit={submit} run={run} />{showTechnical && <ActionTechnicalDetails action={action} />}</section>;
 }
 
-export function Workspace() {
+export function Workspace({ startView = 'workspace' }: { startView?: 'today' | 'workspace' } = {}) {
   const [data, setData] = useState<Projection | null>(null);
   const [next, setNext] = useState<Next>({ actions: [] });
   const [reviews, setReviews] = useState<ReviewData>({ under_review_verdicts: [], under_review_aim_evaluations: [], impact_reviews: [] });
@@ -167,7 +174,10 @@ export function Workspace() {
   const [selection, setSelection] = useState<Selection>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [view, setView] = useState<'workspace' | 'inbox' | 'reviews' | 'runtime' | 'help'>('workspace');
+  const [view, setView] = useState<'today' | 'workspace' | 'inbox' | 'reviews' | 'runtime' | 'help'>(startView);
+  // The screen last used of the two becomes the first one next time.
+  useEffect(() => { if (view === 'today' || view === 'workspace') try { localStorage.setItem(START_VIEW_KEY, view); } catch { /* optional preference */ } }, [view]);
+  const showRecord = () => setView(current => current === 'today' ? 'today' : 'workspace');
   const [workspaces, setWorkspaces] = useState<WorkspaceRecord[]>(() => isTauri() ? [] : [{ id: 'preview', name: '미리보기', database: null }]);
   const [workspaceId, setWorkspaceId] = useState(() => { try { return localStorage.getItem('goal-loop.workspace.id') ?? ''; } catch { return ''; } });  // storage may be unavailable (goal-168)
   const [archivedIds, setArchivedIds] = useState<Set<string>>(new Set());
@@ -291,7 +301,8 @@ export function Workspace() {
     const position = (node: { id: string }) => saved[node.id] ?? base[node.id] ?? { x: 0, y: 0 };
     const proposalLabel = (proposal: Proposal) => isCriteria(proposal) ? criteriaLabel(proposal) : ({ open: '검토 중', accepted: '과제로 확정됨', closed: '닫힘' }[proposal.status] ?? stateName(proposal.status));
     const proposalNodes: Node[] = visibleProposals.map(proposal => ({ id: proposal.id, position: position(proposal), data: { label: <><strong>접근안 · Proposal <small className="node-id">{proposal.id}</small></strong><span>{proposalTitle(proposal.direction)}</span><em className={`state-badge proposal-${proposal.status}`}>{proposalLabel(proposal)}</em></> }, className: `graph-node proposal ${proposal.status} ${proposal.status === 'closed' || SETTLED_GOAL_PHASES.has(data.goals.find(goal => goal.id === proposal.accepted_goal_id)?.phase ?? '') ? 'settled' : ''}` }));
-    setFlowNodes([...data.nodes.filter(node => node.kind === 'aim' ? visibleAimIds.has(node.id) : visibleGoalIds.has(node.id)).map(node => ({ id: node.id, position: position(node), data: { label: <><strong>{node.kind === 'aim' ? '목표 · Aim' : '과제 · Goal'} <small className="node-id">{node.id}</small></strong><span>{node.label}</span><em className={`state-badge ${node.phase}`}>{stateName(node.phase)}{node.kind === 'goal' && verificationVoided(node, data) ? ' · 검증 무효' : ''}{node.dependency_blocked ? ' · 의존성 대기' : ''}{node.kind === 'goal' && node.phase === 'active' && data.attempts.filter(item => item.goal_id === node.id).at(-1)?.outcome === 'failed' ? ' · 최근 실행 실패' : ''}{node.kind === 'goal' && data.goals.find(item => item.id === node.id)?.held ? ' · 실행 보류' : ''}</em>{node.kind === 'goal' && <FollowNotes edges={data.edges} goalId={node.id} />}{node.kind === 'aim' && linkSummary((data.aim_links ?? []).filter(link => link.aim_id === node.id)) && <small className="link-summary">{linkSummary((data.aim_links ?? []).filter(link => link.aim_id === node.id))}</small>}{node.kind === 'aim' && graph.completed.has(node.id) && <button className="nodrag nopan current-summary" onClick={event => { event.stopPropagation(); toggleExpanded(node.id); }}>{expandedAims.has(node.id) ? '완료 이력 접기' : `완료 과제 ${graph.completed.get(node.id)}개 펼치기`}</button>}{node.kind === 'aim' && graph.collapsible.has(node.id) && <CollapseToggle note={graph.collapsed.get(node.id)} expanded={expandedAims.has(node.id)} onToggle={() => toggleExpanded(node.id)} />}</> }, className: `graph-node ${node.kind} ${node.dependency_blocked ? 'blocked' : ''} ${node.phase === 'stopped' || node.phase === 'abandoned' ? 'settled' : ''}` })), ...proposalNodes]);
+    const rebuilt: Node[] = [...data.nodes.filter(node => node.kind === 'aim' ? visibleAimIds.has(node.id) : visibleGoalIds.has(node.id)).map(node => ({ id: node.id, position: position(node), data: { label: <><strong>{node.kind === 'aim' ? '목표 · Aim' : '과제 · Goal'} <small className="node-id">{node.id}</small></strong><span>{node.label}</span><em className={`state-badge ${node.phase}`}>{stateName(node.phase)}{node.kind === 'goal' && verificationVoided(node, data) ? ' · 검증 무효' : ''}{node.dependency_blocked ? ' · 의존성 대기' : ''}{node.kind === 'goal' && node.phase === 'active' && data.attempts.filter(item => item.goal_id === node.id).at(-1)?.outcome === 'failed' ? ' · 최근 실행 실패' : ''}{node.kind === 'goal' && data.goals.find(item => item.id === node.id)?.held ? ' · 실행 보류' : ''}</em>{node.kind === 'goal' && <FollowNotes edges={data.edges} goalId={node.id} />}{node.kind === 'aim' && linkSummary((data.aim_links ?? []).filter(link => link.aim_id === node.id)) && <small className="link-summary">{linkSummary((data.aim_links ?? []).filter(link => link.aim_id === node.id))}</small>}{node.kind === 'aim' && graph.completed.has(node.id) && <button className="nodrag nopan current-summary" onClick={event => { event.stopPropagation(); toggleExpanded(node.id); }}>{expandedAims.has(node.id) ? '완료 이력 접기' : `완료 과제 ${graph.completed.get(node.id)}개 펼치기`}</button>}{node.kind === 'aim' && graph.collapsible.has(node.id) && <CollapseToggle note={graph.collapsed.get(node.id)} expanded={expandedAims.has(node.id)} onToggle={() => toggleExpanded(node.id)} />}</> }, className: `graph-node ${node.kind} ${node.dependency_blocked ? 'blocked' : ''} ${node.phase === 'stopped' || node.phase === 'abandoned' ? 'settled' : ''}` })), ...proposalNodes];
+    setFlowNodes(shown => keepMeasured(rebuilt, shown));
     setFlowEdges(graphEdges(data.edges, visibleProposals, visibleAimIds, visibleGoalIds, drawnGoalProposal));
     if (flowInstance && fitDue(refit.current, loadedDatabase.current, workspace?.database ?? null)) {
       refit.current = false;
@@ -313,17 +324,17 @@ export function Workspace() {
       setComposer(null);
       if (commandName === 'goal-accept' && result.id) {
         setSelection({ kind: 'goal', id: result.id });
-        setView('workspace');
+        showRecord();
         setNotice('과제를 확정했습니다. 이어서 실행을 시작할 수 있습니다.');
       }
       if (commandName === 'aim-create' && result.id) {
         setSelection({ kind: 'aim', id: result.id });
-        setView('workspace');
+        showRecord();
         setNotice(args.includes('--parent') ? '하위 목표를 기록했습니다. 이어서 접근안을 추가하거나 더 작은 하위 목표로 나눌 수 있습니다.' : '목표를 기록했습니다. 이어서 접근안을 추가할 수 있습니다.');
       }
       if ((commandName === 'proposal-create' || commandName === 'proposal-revise') && result.id) {
         setSelection({ kind: 'proposal', id: result.id });
-        setView('workspace');
+        showRecord();
         setNotice(commandName === 'proposal-create' ? '접근안을 기록했습니다. 이어서 과제로 확정할 수 있습니다.' : '새 버전의 접근안을 기록했습니다. 이전 기록은 보존됩니다.');
       }
       const feedback = notice ?? actionFeedback(commandName, args);
@@ -351,7 +362,28 @@ export function Workspace() {
       document.querySelector('.inspector')?.scrollTo({ top: 0, behavior: 'smooth' });
       return true;
     }
-    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); await load(); document.querySelector('.inspector')?.scrollTo({ top: 0, behavior: 'smooth' }); return false; }
+    catch (cause) { await load(); setError(cause instanceof Error ? cause.message : String(cause)); document.querySelector('.inspector')?.scrollTo({ top: 0, behavior: 'smooth' }); return false; }
+    finally { setBusy(false); }
+  };
+  // Separate durable records collected in one form. What was recorded before a refusal stays, and the refusal is shown after the reload.
+  const runSteps: RunSteps = async (steps, notice) => {
+    const ids: string[] = [];
+    if (!isTauri()) { setError('변경은 Tauri 데스크톱 앱에서만 실행할 수 있습니다.'); return { ok: false, ids }; }
+    setBusy(true); setError('');
+    try {
+      for (const step of steps) {
+        const args = typeof step.args === 'function' ? step.args(ids) : step.args;
+        const result = await invoke<{ id?: string } | null>('goal_loop_command', { commandName: step.command, args, database: workspace?.database ?? undefined });
+        ids.push(result?.id ?? '');
+      }
+      await load(); setComposer(null); setNotice(notice);
+      return { ok: true, ids };
+    }
+    catch (cause) {
+      if (ids.length) { await load(); setComposer(null); setNotice(`${steps.length}단계 가운데 ${ids.length}단계까지 기록했습니다. 남은 일은 화면에 표시됩니다.`); }
+      setError(cause instanceof Error ? cause.message : String(cause));
+      return { ok: false, ids };
+    }
     finally { setBusy(false); }
   };
   const submit = (command: string, args: (form: HTMLFormElement) => string[]) => async (event: FormEvent<HTMLFormElement>) => {
@@ -419,15 +451,16 @@ export function Workspace() {
   // Reset and the refresh button fit the graph again; focus reloads and reloads after a command keep the current view.
   const resetLayout = () => { forceWholeFit.current = true; refit.current = true; setLayoutRevision(value => value + 1); };
   const currentPositions = () => Object.fromEntries(flowNodes.map(node => [node.id, node.position]));
-  const beginAim = () => { setView('workspace'); setSelection(null); setComposer('aim'); };
+  const beginAim = () => { showRecord(); setSelection(null); setComposer('aim'); };
   const selectRecord = (value: Selection) => { setComposer(null); setSelection(value); };
   const renameWorkspace = async (name: string) => { if (!isTauri() || !workspace) return; name = name.trim(); if (!name || name === workspace.name) { setWorkspaceDialog(null); return; } try { const renamed = await invoke<WorkspaceRecord>('workspace_rename', { workspaceId: workspace.id, name }); setWorkspaces(current => current.map(item => item.id === renamed.id ? renamed : item)); setWorkspaceDialog(null); setNotice('프로젝트 이름을 바꿨습니다.'); } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); } };
   const deleteWorkspace = async () => { if (!isTauri() || !workspace) return; try { const result = await invoke<WorkspaceDeleteResult>('workspace_delete', { workspaceId: workspace.id }); try { localStorage.removeItem(`goal-loop.archive.${workspace.id}`); localStorage.removeItem(`goal-loop.graph.positions.v5.${workspace.id}`); } catch { /* local preferences are already secondary */ } setWorkspaces(result.workspaces); setWorkspaceId(result.workspaces[0]?.id ?? ''); setData(null); setSelection(null); setWorkspaceDialog(null); } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); } };
   return <main className="workspace" style={{ '--ui-scale': String(uiScale / 100) } as React.CSSProperties}>
-    <header className="app-header"><div className="app-brand"><h1>Goal Loop</h1></div><label className="workspace-switcher"><span>현재 프로젝트</span><select aria-label="현재 작업 공간" value={workspaceId} onChange={event => { setWorkspaceId(event.target.value); setSelection(null); setComposer(null); }}>{workspaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><details className="header-menu project-menu"><summary>프로젝트 관리</summary><div className="header-menu-content">{workspace?.project ? <p className="project-path" title={workspace.project}>폴더: {workspace.project}</p> : <p className="project-path">폴더 없이 만든 프로젝트입니다. 참고 문서는 전체 경로나 URL로만 연결할 수 있습니다.</p>}<button type="button" className="quiet" onClick={() => setWorkspaceDialog('rename')}>이름 변경</button><button type="button" onClick={() => void openProjectFolder()}>프로젝트 폴더 열기</button><details className="folderless-create"><summary>폴더 없이 만들기</summary><form onSubmit={createWorkspace}><input name="workspace-name" aria-label="새 작업 공간 이름" placeholder="새 프로젝트 이름" required /><button type="submit">만들기</button></form></details><button type="button" className="workspace-delete" onClick={() => setWorkspaceDialog('delete')}>{workspace?.project ? '목록에서 제거' : '프로젝트 삭제'}</button></div></details><nav aria-label="주요 화면"><button className={view === 'workspace' ? 'selected' : ''} onClick={() => setView('workspace')}>대시보드</button><button className={view === 'inbox' ? 'selected' : ''} onClick={() => setView('inbox')}>전체 작업함 {visibleActions.length ? `(${visibleActions.length})` : ''}</button><button className={view === 'reviews' ? 'selected' : ''} onClick={() => setView('reviews')}>검토함{reviewCount ? ` (${reviewCount})` : ''}</button><button className={view === 'runtime' ? 'selected' : ''} onClick={() => setView('runtime')}>실행 대기함{aoStatus.some(row => row.waiting_for_human) ? ` (사람 대기 ${aoStatus.filter(row => row.waiting_for_human).length})` : ''}</button><button className={view === 'help' ? 'selected' : ''} onClick={() => setView('help')}>도움말</button></nav><div className="header-actions">{data && <RecordSearch data={data} hiddenIds={archivedIds} onPick={value => { setView('workspace'); selectRecord(value); }} />}<details className="header-menu view-menu"><summary>보기 · {uiScale}%</summary><div className="header-menu-content"><span>화면 배율</span><div className="scale-options">{SCALE_OPTIONS.map(scale => <button key={scale} className={scale === uiScale ? 'selected' : 'quiet'} type="button" onClick={() => setUiScale(scale)}>{scale}%</button>)}</div><button type="button" className="quiet" onClick={() => setUiScale(100)}>기본 배율로 되돌리기</button></div></details>{refreshing && <span className="refresh-indicator" role="status" aria-live="polite"><i className="spinner" aria-hidden="true" />불러오는 중…</span>}<button className="quiet" onClick={() => { refit.current = true; void load(); }} disabled={busy}>새로고침</button></div></header>
+    <header className="app-header"><div className="app-brand"><h1>Goal Loop</h1></div><label className="workspace-switcher"><span>현재 프로젝트</span><select aria-label="현재 작업 공간" value={workspaceId} onChange={event => { setWorkspaceId(event.target.value); setSelection(null); setComposer(null); }}>{workspaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><details className="header-menu project-menu"><summary>프로젝트 관리</summary><div className="header-menu-content">{workspace?.project ? <p className="project-path" title={workspace.project}>폴더: {workspace.project}</p> : <p className="project-path">폴더 없이 만든 프로젝트입니다. 참고 문서는 전체 경로나 URL로만 연결할 수 있습니다.</p>}<button type="button" className="quiet" onClick={() => setWorkspaceDialog('rename')}>이름 변경</button><button type="button" onClick={() => void openProjectFolder()}>프로젝트 폴더 열기</button><details className="folderless-create"><summary>폴더 없이 만들기</summary><form onSubmit={createWorkspace}><input name="workspace-name" aria-label="새 작업 공간 이름" placeholder="새 프로젝트 이름" required /><button type="submit">만들기</button></form></details><button type="button" className="workspace-delete" onClick={() => setWorkspaceDialog('delete')}>{workspace?.project ? '목록에서 제거' : '프로젝트 삭제'}</button></div></details><nav aria-label="주요 화면"><button className={view === 'today' ? 'selected' : ''} onClick={() => { setView('today'); selectRecord(null); }}>오늘</button><button className={view === 'workspace' ? 'selected' : ''} onClick={() => setView('workspace')}>대시보드</button>{view !== 'today' && <><button className={view === 'inbox' ? 'selected' : ''} onClick={() => setView('inbox')}>전체 작업함 {visibleActions.length ? `(${visibleActions.length})` : ''}</button><button className={view === 'reviews' ? 'selected' : ''} onClick={() => setView('reviews')}>검토함{reviewCount ? ` (${reviewCount})` : ''}</button></>}{(view !== 'today' || aoStatus.some(row => row.waiting_for_human)) && <button className={view === 'runtime' ? 'selected' : ''} onClick={() => setView('runtime')}>실행 대기함{aoStatus.some(row => row.waiting_for_human) ? ` (사람 대기 ${aoStatus.filter(row => row.waiting_for_human).length})` : ''}</button>}<button className={view === 'help' ? 'selected' : ''} onClick={() => setView('help')}>도움말</button></nav><div className="header-actions">{data && <RecordSearch data={data} hiddenIds={archivedIds} onPick={value => { showRecord(); selectRecord(value); }} />}<details className="header-menu view-menu"><summary>보기 · {uiScale}%</summary><div className="header-menu-content"><span>화면 배율</span><div className="scale-options">{SCALE_OPTIONS.map(scale => <button key={scale} className={scale === uiScale ? 'selected' : 'quiet'} type="button" onClick={() => setUiScale(scale)}>{scale}%</button>)}</div><button type="button" className="quiet" onClick={() => setUiScale(100)}>기본 배율로 되돌리기</button></div></details>{refreshing && <span className="refresh-indicator" role="status" aria-live="polite"><i className="spinner" aria-hidden="true" />불러오는 중…</span>}<button className="quiet" onClick={() => { refit.current = true; void load(); }} disabled={busy}>새로고침</button></div></header>
     {error && view !== 'workspace' && <ErrorNotice raw={error} onClose={() => setError('')} />}
     {notice && <div className="toast-notice" role="status">{notice}</div>}
     {workspaceDialog && workspace && <WorkspaceDialog mode={workspaceDialog} workspace={workspace} busy={busy} onCancel={() => setWorkspaceDialog(null)} onRename={renameWorkspace} onDelete={deleteWorkspace} />}
+    {view === 'today' && <SimpleView data={visibleData} actions={visibleActions} selection={selection} composing={composer === 'aim'} busy={busy} submit={submit} run={run} runSteps={runSteps} onRetry={retryNow} onSelect={selectRecord} onCompose={open => { setSelection(null); setComposer(open ? 'aim' : null); }} onOpenRecords={value => { setView('workspace'); selectRecord(value); }} onOpenView={setView} />}
     {view === 'workspace' && <div className={`workspace-grid${navigatorCollapsed ? ' navigator-collapsed' : ''}`} style={{ '--left-pane': `${paneWidths.left}px`, '--right-pane': `${paneWidths.right}px` } as React.CSSProperties}>
       <AimNavigator collapsed={navigatorCollapsed} onCollapsedChange={setNavigatorCollapsed} aims={visibleData.aims} goals={visibleData.goals} selected={contextAimId ? { kind: 'aim', id: contextAimId } : null} onSelect={selectRecord} onCreate={beginAim} hidden={[...data.aims.filter(item => archivedIds.has(item.id)).map(item => ({ id: item.id, label: `목표 · ${item.description}` })), ...data.proposals.filter(item => archivedIds.has(item.id)).map(item => ({ id: item.id, label: `접근안 · ${proposalTitle(item.direction)}` })), ...data.goals.filter(item => archivedIds.has(item.id)).map(item => ({ id: item.id, label: `과제 · ${item.target}` }))]} onRestore={restore} />
       <PaneSplitter side="left" value={paneWidths.left} onChange={left => setPaneWidths(current => ({ ...current, left }))} />
@@ -435,7 +468,7 @@ export function Workspace() {
       <PaneSplitter side="right" value={paneWidths.right} onChange={right => setPaneWidths(current => ({ ...current, right }))} />
       <aside className="inspector">{error && <ErrorNotice raw={error} onClose={() => setError('')} />}<Inspector onOpenProject={folder => void openLinkedProject(folder)} ao={aoStatus} onCreateAim={beginAim} onRetry={retryNow} hiddenIds={archivedIds} onRestore={restore} aim={selectedAim} proposal={selectedProposal} goal={activeGoal} attempt={selectedAttempt} data={data} activity={activity} admission={admission} busy={busy} onSelect={selectRecord} submit={submit} run={run} onArchive={archive} focus={selection?.focus} actions={scopedActions} allActions={visibleActions} onOpenInbox={() => setView('inbox')} composer={composer} onCancelComposer={() => setComposer(null)} /></aside>
     </div>}
-    {view === 'inbox' && <WorkInbox actions={visibleActions} data={visibleData} onOpen={scope => { setView('workspace'); selectRecord(scope.goalId ? { kind: 'goal', id: scope.goalId } : scope.proposalId ? { kind: 'proposal', id: scope.proposalId } : scope.aimId ? { kind: 'aim', id: scope.aimId } : null); }} />}
+    {view === 'inbox' && <WorkInbox actions={visibleActions} data={visibleData} onOpen={scope => { if (!scope.aimId) { beginAim(); return; } setView('workspace'); selectRecord(scope.goalId ? { kind: 'goal', id: scope.goalId } : scope.proposalId ? { kind: 'proposal', id: scope.proposalId } : scope.aimId ? { kind: 'aim', id: scope.aimId } : null); }} />}
     {view === 'reviews' && <ReviewInbox data={data} actions={visibleActions} busy={busy} submit={submit} run={run} onOpen={value => { setView('workspace'); selectRecord(value); }} />}
     {view === 'runtime' && <RuntimeScreen runtime={runtime} ao={aoStatus} goalOfAttempt={attemptId => data?.attempts.find(item => item.id === attemptId)?.goal_id} onOpenGoal={goalId => { setView('workspace'); selectRecord({ kind: 'goal', id: goalId }); }} />}
     {view === 'help' && <HelpCenter />}
@@ -814,18 +847,18 @@ function Inspector({ onOpenProject, ao = [], aim, proposal, goal, attempt, data,
   if (composer === 'aim') return <AimComposer busy={busy} submit={submit} onCancel={onCancelComposer} />;
   if (proposal) return <ProposalInspector proposal={proposal} data={data} busy={busy} onSelect={onSelect} submit={submit} run={run} onArchive={onArchive} actions={actions} />;
   if (aim) return <AimInspector onOpenProject={onOpenProject} aim={aim} hiddenIds={hiddenIds} onRestore={onRestore} onCreateAim={onCreateAim} focus={focus} data={data} busy={busy} onSelect={onSelect} submit={submit} onArchive={onArchive} actions={actions} run={run} />;
-  if (!goal) return <section className="inspector-empty"><span className="eyebrow">선택한 항목</span><h2>목표를 선택해 주세요</h2><p>왼쪽 목록 또는 중앙 구조에서 목표나 과제를 선택하면, 내용과 지금 할 일을 이곳에서 확인할 수 있습니다.</p><NextActionSummary actions={allActions} data={data} onSelect={onSelect} onOpenInbox={onOpenInbox} /></section>;
+  if (!goal) return <section className="inspector-empty"><span className="eyebrow">선택한 항목</span><h2>목표를 선택해 주세요</h2><p>왼쪽 목록 또는 중앙 구조에서 목표나 과제를 선택하면, 내용과 지금 할 일을 이곳에서 확인할 수 있습니다.</p><NextActionSummary actions={allActions} data={data} onSelect={onSelect} onOpenInbox={onOpenInbox} onCreateAim={onCreateAim} /></section>;
   return <GoalInspector ao={ao} goal={goal} attempt={attempt} onRetry={onRetry} focus={focus} data={data} activity={activity} admission={admission} busy={busy} onSelect={onSelect} submit={submit} run={run} onArchive={onArchive} actions={actions} />;
 }
 
 const SETTLED_GOAL_PHASES = new Set(['verifying', 'verified', 'stopped']);
 const CLOSURE_KINDS: Record<string, string> = { declined: '채택 안 함', withdrawn: '철회', criteria: '목표의 달성 기준으로 채택' };
 // A Proposal closed as `criteria` holds its Aim's achievement criteria: settled, but not rejected.
-const isCriteria = (proposal: Proposal) => proposal.status === 'closed' && proposal.closure_kind === 'criteria';
+export const isCriteria = (proposal: Proposal) => proposal.status === 'closed' && proposal.closure_kind === 'criteria';
 // Criteria replaced by aim-criteria-revise stay readable as history (goal-175).
-const isReplacedCriteria = (proposal: Proposal) => isCriteria(proposal) && !!proposal.criteria_superseded_by_proposal_id;
+export const isReplacedCriteria = (proposal: Proposal) => isCriteria(proposal) && !!proposal.criteria_superseded_by_proposal_id;
 const criteriaLabel = (proposal: Proposal) => isReplacedCriteria(proposal) ? '이전 달성 기준' : '달성 기준';
-const verdictResult = (value: string) => ({ satisfied: '충족됨', not_satisfied: '충족되지 않음', inconclusive: '판정 불충분' }[value] ?? value);
+export const verdictResult = (value: string) => ({ satisfied: '충족됨', not_satisfied: '충족되지 않음', inconclusive: '판정 불충분' }[value] ?? value);
 const verdictValidity = (value: string) => ({ valid: '유효', under_review: '재검토 중', invalidated: '무효' }[value] ?? value);
 const ACTIVITY_TITLES: Record<string, string> = { 'Aim 생성': '목표 기록', 'Goal Proposal 생성': '접근안 기록', 'Goal Proposal 교체': '접근안 교체', 'Proposal 수락 및 Goal 확정': '접근안을 과제로 확정', '실행 시도 시작': '실행 시작', '실행 시도 완료': '실행 결과 기록', 'Evidence 기록': '관찰 근거 기록', '검증 시작': '검증 시작', 'Verification Verdict 제출': '검증 판단 기록', 'Evidence 정정': '관찰 근거 정정', 'Verdict 영향 검토 시작': '검증 판단 재검토 시작', 'Verdict 영향 검토 종결': '검증 판단 재검토 종결', 'Verdict 무효화': '검증 판단 무효화', 'Aim 달성 평가': '목표 달성 평가', 'Goal Hold 추가': '실행 보류 추가', 'Goal Hold 해제': '실행 보류 해제', 'Contract 버전 추가': '완료 기준 새 버전', '재시도 Decision 기록': '재시도 결정', '재검증 Decision 기록': '재검증 결정', 'Verdict 의존성 추가': '선행 과제 연결' };
 const goalLabel = (goal: Goal, data: Projection, currentAimId: string) => { const aim = data.aims.find(item => item.id === goal.aim_id); return goal.aim_id === currentAimId ? goal.target : `${aim?.description ?? '다른 목표'} › ${goal.target}`; };
@@ -956,6 +989,11 @@ export function AimInspector({ aim, focus, data, busy, onSelect, submit, onArchi
   const aimAction = actions.find(action => AIM_ACTION_KINDS.has(action.kind));
   const childActions = actions.filter(action => !AIM_ACTION_KINDS.has(action.kind));
   const isOpen = aim.phase === 'open';
+  // Follows when `next` offers evaluate_aim: not while a sub-Aim or a task is still open.
+  const unfinished = data.aims.some(item => item.parent_aim_id === aim.id && item.phase === 'open') || data.goals.some(goal => goal.aim_id === aim.id && goal.phase !== 'verified' && goal.phase !== 'stopped');
+  const evaluationHint = aimAction?.kind === 'evaluate_aim' ? '검증된 과제가 있습니다. 지금 할 일에서 목표 달성 평가를 기록할 수 있습니다.'
+    : unfinished ? '검증된 과제가 있습니다. 진행 중인 하위 목표와 과제를 마치면 지금 할 일에 목표 달성 평가가 나타납니다.'
+      : '기록된 평가가 없습니다.';
   const proposalForm = <form onSubmit={submit('proposal-create', form => [aim.id, input(form, 'direction')])}><Field name="direction" label="어떤 접근으로 이 변화에 다가갈까요?" multiline /><div className="button-row">{aimAction?.kind !== 'create_proposal' && <button type="button" className="quiet" onClick={() => setAddingProposal(false)}>취소</button>}<button disabled={busy}>접근안 기록</button></div></form>;
   // The approach stage is current again when every approach is closed and every task stopped.
   const liveGoals = goals.filter(goal => goal.phase !== 'stopped');
@@ -1007,7 +1045,7 @@ export function AimInspector({ aim, focus, data, busy, onSelect, submit, onArchi
       {goals.length ? <ul className="aim-proposal-tree">{goals.map(goal => { const origin = proposals.find(proposal => proposal.accepted_goal_id === goal.id); return <li key={goal.id}><button className="proposal-row" onClick={() => onSelect({ kind: 'goal', id: goal.id })}><span>{goal.target}</span><em className={`state-badge ${goal.phase}`}>{stateName(goal.phase)}</em></button>{origin && <button type="button" className="relation-link" onClick={() => onSelect({ kind: 'proposal', id: origin.id })}>← 접근안: {origin.direction}</button>}</li>; })}</ul> : <p className="empty-note">아직 과제가 없습니다. 접근안 탭에서 접근안을 골라 과제로 확정하면 여기에 나타납니다.</p>}
     </section>}
     {activeTab === 3 && <section className="aim-section" role="tabpanel"><p className="tab-hint">검증된 과제들이 목표 자체를 이루었는지 따로 판단한 기록입니다.</p>
-      {evaluations.length ? <ul className="record-list">{evaluations.map(item => <li className="record-item" key={item.id}><div className="record-head"><strong>목표를 이루었다고 평가</strong><em className={`state-badge verdict-${item.validity}`}>{verdictValidity(item.validity)}</em></div><p>{item.conclusion}</p><small>평가자 {item.evaluator_actor_id} · 근거로 삼은 검증 판단 {item.verdict_ids?.length ?? 0}개{item.child_evaluation_ids?.length ? ` · 하위 목표 평가 ${item.child_evaluation_ids.length}개` : ''}</small></li>)}</ul> : <p className="empty-note">{goals.some(goal => goal.phase === 'verified') ? '검증된 과제가 있습니다. 지금 할 일에서 목표 달성 평가를 기록할 수 있습니다.' : '아직 평가가 없습니다. 검증된 과제가 생기면 평가할 수 있습니다.'}</p>}
+      {evaluations.length ? <ul className="record-list">{evaluations.map(item => <li className="record-item" key={item.id}><div className="record-head"><strong>목표를 이루었다고 평가</strong><em className={`state-badge verdict-${item.validity}`}>{verdictValidity(item.validity)}</em></div><p>{item.conclusion}</p><small>평가자 {item.evaluator_actor_id} · 근거로 삼은 검증 판단 {item.verdict_ids?.length ?? 0}개{item.child_evaluation_ids?.length ? ` · 하위 목표 평가 ${item.child_evaluation_ids.length}개` : ''}</small></li>)}</ul> : <p className="empty-note">{goals.some(goal => goal.phase === 'verified') ? evaluationHint : '아직 평가가 없습니다. 검증된 과제가 생기면 평가할 수 있습니다.'}</p>}
     </section>}
     </>}
     <details className="goal-section sub-aims" open={subAims.length > 0}><summary>하위 목표 <small>{subAims.length ? `${subAims.length}개` : '없음'}</small></summary>
@@ -1073,11 +1111,11 @@ function ActionGuidance({ action }: { action: Action }) {
   return <p className="explanation-card">{actionExplanation(action.kind)}</p>;
 }
 
-function HelpCenter() { return <section className="help-center"><div className="panel-heading"><div><h2>Goal Loop 사용 안내</h2><p>기록의 종류와 정상 흐름을 짧게 설명합니다. 자세한 terminal 안내는 <code>goal-loop guide</code>에서도 볼 수 있습니다.</p></div></div><LifecycleGuide /><section className="test-guide"><h3>처음이라면 이렇게 확인하세요</h3><ol><li>왼쪽에서 열린 <strong>목표</strong>를 선택하고, 그 아래 <strong>과제</strong>를 선택합니다.</li><li>오른쪽 상세 보기의 <strong>실행</strong> 탭에서 이전 실행을 확인합니다.</li><li>다른 목표의 작업은 위 <strong>전체 작업함</strong>에만 있는지 확인합니다.</li><li>창을 좁혔다 넓히고, 한글 입력 칸에서 “테스트”를 입력해 봅니다.</li><li>문제가 생기면 보인 문구와 누른 순서를 알려 주세요. 기록은 자동으로 바뀌지 않습니다.</li></ol></section><div className="help-grid"><article><h3>목표 <small>(Aim)</small></h3><p>이루고 싶은 변화입니다. 아직 구체 작업이나 성공 판정이 아닙니다.</p></article><article><h3>과제 <small>(Goal)</small></h3><p>접근안을 바탕으로 무엇을, 어디까지, 어떻게 확인할지 완료 기준을 정한 실제 실행 단위입니다.</p></article><article><h3>실행 <small>(Attempt)</small></h3><p>과제를 위한 한 번의 실행입니다. 성공은 실행 결과일 뿐입니다.</p></article><article><h3>관찰 근거와 검증 판단</h3><p>관찰 근거(Evidence)는 사실이고, 검증 판단(Verdict)은 독립 검증자가 근거를 인용해 내리는 판정입니다.</p></article><article><h3>목표 달성 평가</h3><p>검증된 과제가 목표를 실제로 충족하는지는 별도로 평가합니다.</p></article><article><h3>검토와 Runtime</h3><p>관찰 근거 정정은 검토(review)를 열고, Runtime은 기술적 전달 상태만 나타냅니다.</p></article></div></section>; }
+export function HelpCenter() { return <section className="help-center"><div className="panel-heading"><div><h2>Goal Loop 사용 안내</h2><p>기록의 종류와 정상 흐름을 짧게 설명합니다. 자세한 terminal 안내는 <code>goal-loop guide</code>에서도 볼 수 있습니다.</p></div></div><LifecycleGuide /><section className="test-guide"><h3>처음이라면 이렇게 시작하세요</h3><p className="tab-hint">가볍게 쓰려면 위 <strong>오늘</strong> 화면에서 시작하세요. 목표 만들기부터 달성 평가까지 차례로 안내합니다. 아래는 같은 일을 대시보드에서 하는 순서입니다.</p><ol><li>대시보드 왼쪽의 <strong>＋ 새 목표</strong>를 눌러 이루고 싶은 변화를 한 문장으로 적습니다.</li><li>오른쪽 <strong>지금 할 일</strong>에서 접근안을 하나 적고, 어디까지 하면 되는지와 확인할 방법을 정해 <strong>과제 확정</strong>을 누릅니다.</li><li><strong>실행 시작</strong>을 누르고 실제로 일을 합니다. 끝나면 성공이나 실패로 기록하고, 직접 확인한 사실을 관찰 근거로 남깁니다.</li><li><strong>검증 시작</strong>을 누르고, 실행한 사람이 아닌 다른 사람이나 AI 에이전트가 완료 기준을 충족했는지 판정합니다.</li><li>목표로 돌아가 <strong>목표 달성 평가</strong>를 기록하면 목표가 달성됨으로 바뀝니다.</li></ol><p className="tab-hint">다음에 무엇을 할지 모르겠으면 목표나 과제를 선택하고 <strong>지금 할 일</strong>을 보세요. 모든 목표의 할 일은 위 <strong>전체 작업함</strong>에 모여 있습니다.</p></section><div className="help-grid"><article><h3>목표 <small>(Aim)</small></h3><p>이루고 싶은 변화입니다. 아직 구체 작업이나 성공 판정이 아닙니다.</p></article><article><h3>과제 <small>(Goal)</small></h3><p>접근안을 바탕으로 무엇을, 어디까지, 어떻게 확인할지 완료 기준을 정한 실제 실행 단위입니다.</p></article><article><h3>실행 <small>(Attempt)</small></h3><p>과제를 위한 한 번의 실행입니다. 성공은 실행 결과일 뿐입니다.</p></article><article><h3>관찰 근거와 검증 판단</h3><p>관찰 근거(Evidence)는 사실이고, 검증 판단(Verdict)은 독립 검증자가 근거를 인용해 내리는 판정입니다.</p></article><article><h3>목표 달성 평가</h3><p>검증된 과제가 목표를 실제로 충족하는지는 별도로 평가합니다.</p></article><article><h3>검토와 Runtime</h3><p>관찰 근거 정정은 검토(review)를 열고, Runtime은 기술적 전달 상태만 나타냅니다.</p></article></div></section>; }
 
-type RetryHandler = (goalId: string, attemptId: string, version: number, executor: string, reason: string, operation: string) => Promise<boolean>;
+export type RetryHandler = (goalId: string, attemptId: string, version: number, executor: string, reason: string, operation: string) => Promise<boolean>;
 
-function FailureChoices({ goal, action, busy, onSelect, onRetry }: { goal: Goal; action: Action; busy: boolean; onSelect: (value: Selection) => void; onRetry: RetryHandler }) {
+export function FailureChoices({ goal, action, busy, onSelect, onRetry }: { goal: Goal; action: Action; busy: boolean; onSelect: (value: Selection) => void; onRetry: RetryHandler }) {
   const attemptId = actionIds(action, 'attempt-')[0] ?? '';
   const retry = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = event.currentTarget; await onRetry(goal.id, attemptId, goal.current_contract_version, input(form, 'executor'), input(form, 'reason'), input(form, 'operation')); };
   return <section className="context-action failure-choices"><span className="eyebrow">지금 할 일</span><h3>실행이 실패했습니다. 어떻게 할까요?</h3><p>실패 기록은 그대로 남습니다. 다음 중 하나를 고르세요.</p>
@@ -1211,13 +1249,13 @@ function ErrorNotice({ raw, onClose }: { raw: string; onClose: () => void }) {
 const actionTargetLabel = (data: Projection, scope: ActionScope) => { const goal = data.goals.find(item => item.id === scope.goalId); const proposal = data.proposals.find(item => item.id === scope.proposalId); const aim = data.aims.find(item => item.id === scope.aimId); return goal ? `과제 — ${goal.target}` : proposal ? `접근안 — ${proposalTitle(proposal.direction)}` : aim ? `목표 — ${aim.description}` : '프로젝트 전체'; };
 
 const SUMMARY_LIMIT = 5;
-export function NextActionSummary({ actions, data, onSelect, onOpenInbox }: { actions: Action[]; data: Projection; onSelect: (value: Selection) => void; onOpenInbox?: () => void }) {
-  const items = actions.map(action => ({ action, scope: actionScope(data, action) })).filter(item => item.scope.goalId || item.scope.proposalId || item.scope.aimId);
-  const open = (scope: ActionScope) => onSelect(scope.goalId ? { kind: 'goal', id: scope.goalId } : scope.proposalId ? { kind: 'proposal', id: scope.proposalId } : { kind: 'aim', id: scope.aimId! });
+export function NextActionSummary({ actions, data, onSelect, onOpenInbox, onCreateAim }: { onCreateAim?: () => void; actions: Action[]; data: Projection; onSelect: (value: Selection) => void; onOpenInbox?: () => void }) {
+  const items = actions.map(action => ({ action, scope: actionScope(data, action) })).filter(item => item.scope.goalId || item.scope.proposalId || item.scope.aimId || item.action.kind === 'create_aim');
+  const open = (scope: ActionScope) => !scope.aimId ? onCreateAim?.() : onSelect(scope.goalId ? { kind: 'goal', id: scope.goalId } : scope.proposalId ? { kind: 'proposal', id: scope.proposalId } : { kind: 'aim', id: scope.aimId! });
   return <section className="next-summary" aria-label="지금 할 일 요약"><div className="next-summary-heading"><h3>지금 할 일</h3>{items.length > 0 && <span>{items.length}</span>}</div>{items.length === 0 ? <p className="empty-note">지금 기다리는 작업이 없습니다. 새로 시작하려면 왼쪽의 <strong>＋ 새 목표</strong>를 누르세요.</p> : <><p className="next-summary-hint">항목을 누르면 해당 목표가 선택되고, 오른쪽에서 바로 이어서 진행할 수 있습니다.</p><ul>{items.slice(0, SUMMARY_LIMIT).map(({ action, scope }) => { const goal = data.goals.find(item => item.id === scope.goalId); const proposal = data.proposals.find(item => item.id === scope.proposalId); const aim = data.aims.find(item => item.id === scope.aimId); const target = actionTargetLabel(data, scope); return <li key={`${action.kind}:${action.subject.id}`}><button type="button" className="next-summary-item" onClick={() => open(scope)}><strong>{actionTitle(action.kind)}</strong><small>{target}</small></button></li>; })}</ul>{(items.length > SUMMARY_LIMIT || onOpenInbox) && <button type="button" className="quiet next-summary-more" onClick={onOpenInbox}>전체 작업함에서 모두 보기{items.length > SUMMARY_LIMIT ? ` (${items.length}개)` : ''}</button>}</>}</section>;
 }
 
-function WorkInbox({ actions, data, onOpen }: { actions: Action[]; data: Projection; onOpen: (scope: ActionScope) => void }) {
+export function WorkInbox({ actions, data, onOpen }: { actions: Action[]; data: Projection; onOpen: (scope: ActionScope) => void }) {
   const groups = new Map<string, { label: string; actions: Action[] }>();
   for (const action of actions) {
     const scope = actionScope(data, action);
@@ -1231,7 +1269,7 @@ function WorkInbox({ actions, data, onOpen }: { actions: Action[]; data: Project
 
 function ResponsibilityChoice() { return <fieldset className="responsibility-choice"><legend>어떤 방식의 실행인가요?</legend><label className="field"><span>실행 종류</span><select name="responsibility" defaultValue="produce"><option value="produce">만들기 — 결과물이나 변화를 준비합니다</option><option value="research">조사하기 — 판단에 필요한 근거를 모읍니다</option><option value="decide">결정하기 — 선택지를 비교해 결론을 남깁니다</option></select></label></fieldset>; }
 
-function ActionForm({ action, data, busy, submit, run }: { action: Action; data: Projection; busy: boolean; submit: (command: string, args: (form: HTMLFormElement) => string[]) => (event: FormEvent<HTMLFormElement>) => Promise<void>; run: (command: string, args: string[], notice?: string) => Promise<void> }) {
+export function ActionForm({ action, data, busy, submit, run }: { action: Action; data: Projection; busy: boolean; submit: (command: string, args: (form: HTMLFormElement) => string[]) => (event: FormEvent<HTMLFormElement>) => Promise<void>; run: (command: string, args: string[], notice?: string) => Promise<void> }) {
   const goal = actionIds(action, 'goal-')[0] ?? action.subject.id; const attempt = actionIds(action, 'attempt-')[0] ?? action.subject.id; const decision = actionIds(action, 'decision-')[0]; const impact = actionIds(action, 'impact-review-')[0] ?? action.subject.id; const evaluation = actionIds(action, 'aim-evaluation-')[0] ?? action.subject.id;
   if (action.kind === 'create_aim') return <form onSubmit={submit('aim-create', form => [input(form, 'description')])}><Field name="description" label="목표 — 이루고 싶은 변화" multiline /><button disabled={busy}>목표 만들기</button></form>;
   if (action.kind === 'accept_proposal') return <form className="goal-contract-form" onSubmit={submit('goal-accept', form => [action.subject.id, '--target', input(form, 'target'), '--responsibility', input(form, 'responsibility'), '--scope', input(form, 'scope'), '--criterion', input(form, 'criterion'), '--verification', input(form, 'verification'), '--key', `ui-${action.subject.id}-${Date.now()}`])}><section className="form-step"><strong>1. 무엇을 해낼 과제인가요?</strong><Field name="target" label="과제 이름 — 끝났을 때 확인할 결과" defaultValue={proposalTitle(data.proposals.find(item => item.id === action.subject.id)?.direction ?? '')} /><ResponsibilityChoice /></section><section className="form-step"><strong>2. 어디까지 하면 되나요?</strong><Field name="scope" label="실행 범위" multiline /><Field name="criterion" label="성공 기준" multiline /></section><section className="form-step"><strong>3. 어떻게 확인하나요?</strong><Field name="verification" label="검증 방법" multiline /></section><p className="explanation-card">기록하면 과제와 첫 완료 기준이 함께 확정됩니다. 실행 자체는 다음 단계에서 별도로 시작합니다.</p><button disabled={busy}>과제 확정</button></form>;
@@ -1366,11 +1404,15 @@ export function ReferenceSection({ subjectId, references, projectRoot, busy, sub
   </details>;
 }
 
+export function AttachmentPicker({ files, onChange, projectRoot }: { files: string[]; onChange: (files: string[]) => void; projectRoot: string | null }) {
+  const pick = async () => { if (!isTauri()) return; const file = await invoke<string | null>('pick_file', { directory: projectRoot }); if (file && !files.includes(file)) onChange([...files, file]); };
+  return <fieldset className="attachment-picker"><legend>첨부 (선택)</legend>{files.length ? <ul>{files.map(file => <li key={file}><span>{file.split(/[\\/]/).at(-1)}</span><button type="button" className="quiet" onClick={() => onChange(files.filter(item => item !== file))}>빼기</button></li>)}</ul> : <p className="tab-hint">관찰에 사용한 로그나 출력 파일을 함께 보존합니다. 기록할 때 복사되며, 나중에는 붙일 수 없습니다. 파일 하나당 10MB까지입니다.</p>}{isTauri() && <button type="button" className="secondary" onClick={() => void pick()}>파일 추가</button>}</fieldset>;
+}
+
 /** Evidence with optional attachments. Files are copied when the Evidence is recorded and cannot be added afterwards. */
 function EvidenceForm({ attempt, projectRoot, busy, submit }: { attempt: string; projectRoot: string | null; busy: boolean; submit: (command: string, args: (form: HTMLFormElement) => string[]) => (event: FormEvent<HTMLFormElement>) => Promise<void> }) {
   const [files, setFiles] = useState<string[]>([]);
-  const pick = async () => { if (!isTauri()) return; const file = await invoke<string | null>('pick_file', { directory: projectRoot }); if (file) setFiles(current => current.includes(file) ? current : [...current, file]); };
   return <form onSubmit={submit('evidence-record', form => [attempt, input(form, 'actor'), input(form, 'observation'), ...files.flatMap(file => ['--attach', file])])}><Field name="actor" label="관찰자" remember="observer" /><Field name="observation" label="관찰 사실" multiline />
-    <fieldset className="attachment-picker"><legend>첨부 (선택)</legend>{files.length ? <ul>{files.map(file => <li key={file}><span>{file.split(/[\\/]/).at(-1)}</span><button type="button" className="quiet" onClick={() => setFiles(current => current.filter(item => item !== file))}>빼기</button></li>)}</ul> : <p className="tab-hint">관찰에 사용한 로그나 출력 파일을 함께 보존합니다. 기록할 때 복사되며, 나중에는 붙일 수 없습니다. 파일 하나당 10MB까지입니다.</p>}{isTauri() && <button type="button" className="secondary" onClick={() => void pick()}>파일 추가</button>}</fieldset>
+    <AttachmentPicker files={files} onChange={setFiles} projectRoot={projectRoot} />
     <button disabled={busy}>관찰 근거 기록</button></form>;
 }

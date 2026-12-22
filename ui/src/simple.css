@@ -1,0 +1,64 @@
+/* "오늘" and the Aim page (SimpleView.tsx). Sizes are in em, so the app's scale setting applies through .simple. */
+.simple{--ink:#171a21;--sub:#555c69;--line:#dedbd3;--act:#1f45d1;--ok:#0c7443;--warn:#a84a00;--bad:#b3261e;flex:1;min-height:0;display:grid;grid-template-columns:16.5em minmax(0,1fr);background:#fff;color:var(--ink);border:1px solid #dfe5ef;border-radius:14px;overflow:hidden;font-size:calc(16px * var(--ui-scale));line-height:1.6;word-break:keep-all;overflow-wrap:anywhere}
+.simple *{box-sizing:border-box;min-width:0}
+.simple h1,.simple h2,.simple h3,.simple p{margin:0}
+.simple h1{font-size:1.9em;line-height:1.28;letter-spacing:-.02em;font-weight:700}
+.simple h2{font-size:1.2em;line-height:1.4}
+.simple button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:start;border-radius:.5em}
+.simple :focus-visible{outline:3px solid var(--act);outline-offset:2px}
+.simple>nav{background:#f3f1ec;padding:1.2em .8em;overflow:auto}
+.simple>nav h2{font-size:.875em;font-weight:500;color:var(--sub);padding:1.4em .7em .3em}
+.simple>nav button{display:block;width:100%;padding:.55em .65em;min-height:2.7em;line-height:1.4}
+.simple>nav button:hover{background:#171a210f}
+.simple>nav [aria-current]{background:#fff;font-weight:600}
+.simple>nav button>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.simple>nav small{display:block;font-size:.82em;font-weight:400;color:var(--sub)}
+.simple>nav .new,.simple .lnk{color:var(--act);font-weight:600}
+.simple>nav summary{padding:.8em .65em;color:var(--sub);cursor:pointer}
+.simple-all{margin-top:1.6em;padding-top:.6em;border-top:1px solid var(--line)}.simple>nav .simple-all button{color:var(--sub);min-height:2.4em}
+.simple-main{overflow:auto;padding:clamp(1.4em,4vw,3em) clamp(1em,4vw,4em) 5em}
+.simple-width{max-width:47em;margin:0 auto}
+.simple-sub{color:var(--sub);font-size:.94em}
+.simple-sec{margin-top:2.5em}.simple-sec>h2{margin-bottom:.4em}
+.simple .lnk{min-height:2.75em}
+.simple .go,.simple .alt{min-height:2.9em;padding:.6em 1.25em;font-weight:600}
+.simple .go{background:var(--act);color:#fff}
+.simple .alt{border:1px solid #b9b5aa;background:#fff}
+.simple-acts{display:flex;flex-wrap:wrap;gap:.6em;margin-top:.4em}
+.simple-hero{background:#1b3cb8;color:#fff;border-radius:1.1em;padding:clamp(1.4em,4vw,2.2em);margin-top:1.3em}
+.simple-hero.bad{background:#a12219}
+.simple-hero p{color:#e6ebff}.simple-hero.bad p{color:#ffe9e6}
+.simple .simple-hero h2{font-size:1.65em;line-height:1.3;margin:.15em 0 .35em}
+.simple .simple-hero button{background:#fff;color:#142f98;font-weight:600;min-height:2.9em;padding:.6em 1.25em;margin-top:1.2em}
+.simple .simple-hero.bad button{color:#8c1b13}
+.simple .simple-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.3em 1.1em;align-items:center;width:100%;padding:.9em .3em;border-top:1px solid var(--line);border-radius:0}
+.simple .simple-row:hover{background:#f8f7f4}
+.simple-row[aria-current]{box-shadow:inset 3px 0 var(--act);padding-inline-start:.8em}
+.simple-row strong{display:block;font-weight:600}.simple-row small{display:block;color:var(--sub);font-size:.88em}
+.simple-state{font-style:normal;font-size:.88em;font-weight:600;color:var(--sub)}
+.simple-state.ok{color:var(--ok)}.simple-state.warn{color:var(--warn)}.simple-state.bad{color:var(--bad)}.simple-state.act{color:var(--act)}
+.simple-now{background:#f8f7f4;border-radius:.9em;padding:1.4em;margin-top:1.6em;display:grid;gap:.6em}
+.simple-now>*{justify-self:stretch}.simple-now>.lnk{justify-self:start}
+.simple-criterion{padding:.8em 0;white-space:pre-wrap;border-block:1px solid var(--line);margin-top:1em}
+.simple-now .simple-criterion{margin-top:.2em}.simple-criterion+.simple-criterion{border-top:0;margin-top:0}
+.simple-criterion>small,.simple-history small{display:block;color:var(--sub);font-size:.85em}
+.simple-criterion summary{cursor:pointer}.simple-text,.simple-history p{white-space:pre-wrap}
+.simple-form,.simple .simple-form form{display:grid;gap:1em;margin-top:.4em}
+.simple .field{display:grid;gap:.3em;font-size:1em;font-weight:600;color:inherit}
+.simple .field>span{font-size:1em;color:inherit}
+.simple .field-hint,.simple .field-optional,.simple .tab-hint{font-size:.88em;font-weight:400;color:var(--sub);line-height:1.5}
+.simple input:not([type=checkbox]),.simple textarea,.simple select{width:100%;padding:.7em;border:1px solid #9a9da4;border-radius:.55em;background:#fff;color:inherit;font:inherit;font-weight:400}
+.simple textarea{min-height:5em}
+.simple .simple-form form>button:not(.quiet),.simple .failure-choices form>button{justify-self:start;background:var(--act);color:#fff;min-height:2.9em;padding:.6em 1.25em;font-weight:600}
+.simple fieldset{font-size:.94em;border-color:var(--line);padding:.8em}
+.simple .attachment-picker .secondary{border:1px solid #b9b5aa;padding:.5em 1em;background:#fff}
+.simple .check{font-size:1em;align-items:start;font-weight:400}.simple .check input{margin-top:.35em}
+.simple-more{border-top:1px solid var(--line);padding:.2em 0}
+.simple-more>summary{cursor:pointer;padding:.6em 0;font-weight:600}
+.simple-more .simple-more{margin-inline-start:1em}
+.simple-history{margin:0;padding-inline-start:1.4em;display:grid;gap:1em}.simple-history li>div{margin-top:.5em}.simple-history li>.simple-sub{display:block}
+.simple-history .was{text-decoration:line-through;color:var(--sub)}
+.simple .context-action{margin:0;padding:0;border:0;background:none;box-shadow:none}
+.simple .context-action>.eyebrow,.simple .context-action>h3,.simple .context-action>h3+p{display:none}
+.simple .route-button,.simple .choice{border:1px solid var(--line);border-radius:.55em;padding:.8em 1em;background:#fff;margin-top:.5em;width:100%}
+@media(max-width:760px){.simple{display:block;overflow:visible}.simple>nav{display:flex;overflow-x:auto;gap:.4em;padding:.6em;align-items:start}.simple>nav h2{display:none}.simple-all{display:flex;margin:0;padding:0;border:0}.simple>nav button,.simple>nav details,.simple-all{flex:none;width:auto;max-width:13em}.simple-main{overflow:visible}.simple h1{font-size:1.6em}}

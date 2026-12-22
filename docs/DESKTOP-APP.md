@@ -13,7 +13,15 @@ The desktop UI uses Korean display terms decided on 2026-10-03: **목표** (Aim)
 (Verdict), and **목표 달성 평가** (Aim Evaluation). These are display labels only; Core, CLI,
 `ui-projection`, and code identifiers keep the English names.
 
-The workspace has three resizable panes: the 목표 navigator on the left, a graph in the middle that
+The first screen is **오늘** (goal-181, `ui/src/SimpleView.tsx`): one thing to do first, then what needs the person's
+confirmation, what to continue, and what is waiting, all taken from `goal-loop next`. Choosing a 목표 opens a wide page with
+its criteria, the current task, and the task list. It records the same facts under the same rules as the dashboard; a form
+there may run several commands in order (`다 했어요` records the run result, the observation, and the start of verification),
+and when a later one is refused the earlier records stay and the reason is shown. A task run under the name used on this PC
+waits for someone else's judgment. Changing criteria, correcting evidence, references, and relations stay in the
+**대시보드** described below, one click away with the same record selected. The app reopens on whichever of the two was used last.
+
+The dashboard (**대시보드**) has three resizable panes: the 목표 navigator on the left, a graph in the middle that
 draws 목표 → 접근안 → 과제 (approaches can be toggled off), and a detail pane on the right. Every
 detail screen follows the same rules: one **지금 할 일** box driven by read-only `goal-loop next`
 (the same action never appears in two places), a one-line hint with concept explanations behind

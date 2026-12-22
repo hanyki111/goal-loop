@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '@xyflow/react/dist/style.css';
 import './style.css';
 import './workspace.css';
+import { readStartView } from './SimpleView';
 import { Workspace } from './Workspace';
 
 class WorkspaceErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -15,4 +16,4 @@ class WorkspaceErrorBoundary extends Component<{ children: ReactNode }, { error:
   }
 }
 
-createRoot(document.getElementById('root')!).render(<WorkspaceErrorBoundary><Workspace /></WorkspaceErrorBoundary>);
+createRoot(document.getElementById('root')!).render(<WorkspaceErrorBoundary><Workspace startView={readStartView()} /></WorkspaceErrorBoundary>);

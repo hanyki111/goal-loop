@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { actionTitle, friendlyError, AttachmentList, ReferenceSection, AimInspector, AimNavigator, AttemptTimeline, FollowNotes, GoalInspector, NextActionSummary, ProposalInspector, RuntimeScreen, scopedNextActions, verdictRelations } from './Workspace';
+import { actionTitle, friendlyError, AttachmentList, HelpCenter, keepMeasured, ReferenceSection, AimInspector, AimNavigator, AttemptTimeline, FollowNotes, GoalInspector, NextActionSummary, ProposalInspector, RuntimeScreen, scopedNextActions, verdictRelations } from './Workspace';
 
 describe('Goal Loop workspace components', () => {
   afterEach(() => { cleanup(); localStorage.clear(); vi.restoreAllMocks(); });
@@ -76,6 +76,47 @@ describe('Goal Loop workspace components', () => {
     const data = { aims: [], proposals: [], goals: [], attempts: [], verdicts: [], nodes: [], edges: [], evidence: [], aim_evaluations: [], schema_version: 5 };
     render(<NextActionSummary actions={[]} data={data} onSelect={vi.fn()} />);
     expect(screen.getByText(/지금 기다리는 작업이 없습니다/)).toBeTruthy();
+  });
+
+  it('offers the first Aim in an empty project, matching the inbox count (goal-180)', () => {
+    const data = { aims: [], proposals: [], goals: [], attempts: [], verdicts: [], nodes: [], edges: [], evidence: [], aim_evaluations: [], schema_version: 5 };
+    const create = { kind: 'create_aim', summary: 'create', subject: { id: 'workspace', kind: 'workspace' }, command_argv: ['goal-loop', 'aim-create', '<description>'] };
+    const onCreateAim = vi.fn();
+    const onSelect = vi.fn();
+    render(<NextActionSummary actions={[create]} data={data} onSelect={onSelect} onCreateAim={onCreateAim} />);
+    expect(screen.queryByText(/지금 기다리는 작업이 없습니다/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /새 목표 만들기/ }));
+    expect(onCreateAim).toHaveBeenCalledOnce();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('keeps the measured size of cards when the graph is rebuilt (goal-180)', () => {
+    const card = (id: string, measured?: { width: number; height: number }) => ({ id, position: { x: 0, y: 0 }, data: {}, ...(measured ? { measured } : {}) });
+    const kept = keepMeasured([card('aim-1'), card('goal-1')], [card('aim-1', { width: 220, height: 97 }), card('gone', { width: 1, height: 1 })]);
+    expect(kept.map(node => node.measured)).toEqual([{ width: 220, height: 97 }, undefined]);  // a new card is still measured by React Flow
+  });
+
+  it('points to the Aim evaluation only when next offers it (goal-180)', () => {
+    const goal = { id: 'goal-1', aim_id: 'aim-1', phase: 'verified', target: '끝난 과제', responsibility: 'produce', current_contract_version: 1, verifying_attempt_id: null, held: false, contract: {} };
+    const aim = { id: 'aim-1', description: '상위', phase: 'open', paused: false, currently_achieved: false };
+    const data = { aims: [aim, { ...aim, id: 'aim-2', description: '하위', parent_aim_id: 'aim-1' }], proposals: [], goals: [goal], attempts: [], verdicts: [], nodes: [], edges: [], evidence: [], aim_evaluations: [], schema_version: 5 };
+    const waiting = render(<AimInspector aim={aim} data={data} busy={false} onSelect={vi.fn()} submit={() => vi.fn()} />);
+    fireEvent.click(screen.getByRole('tab', { name: /3\. 달성 평가/ }));
+    expect(screen.getByText(/진행 중인 하위 목표와 과제를 마치면/)).toBeTruthy();
+    expect(screen.queryByText(/지금 할 일에서 목표 달성 평가를 기록할 수 있습니다/)).toBeNull();
+    waiting.unmount();
+    const ready = { ...data, aims: [aim] };
+    render(<AimInspector aim={aim} data={ready} busy={false} onSelect={vi.fn()} submit={() => vi.fn()} actions={[{ kind: 'evaluate_aim', summary: '', subject: { id: 'aim-1', kind: 'aim' }, command_argv: ['goal-loop', 'aim-evaluate', 'aim-1', '<evaluator>', '<conclusion>', 'verdict-1'] }]} />);
+    fireEvent.click(screen.getByRole('tab', { name: /3\. 달성 평가/ }));
+    expect(screen.getByText(/지금 할 일에서 목표 달성 평가를 기록할 수 있습니다/)).toBeTruthy();
+  });
+
+  it('explains first use in Help from writing an Aim to evaluating it (goal-180)', () => {
+    render(<HelpCenter />);
+    const steps = screen.getByText('처음이라면 이렇게 시작하세요').closest('section')!.querySelectorAll('li');
+    expect(steps).toHaveLength(5);
+    expect(steps[0].textContent).toContain('＋ 새 목표');
+    expect(steps[4].textContent).toContain('목표 달성 평가');
   });
 
   it('scopes Aim evaluation to the Aim even when it cites a Goal Verdict', () => {
